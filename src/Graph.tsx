@@ -16,7 +16,11 @@ import { criticalPath } from "./path.ts";
 import type { Task } from "./types";
 import { color, type T, type Project } from "./api";
 const elk = new ELK();
-type TaskX = Task & { parent_id?: string | null; source?: string };
+type TaskX = Task & {
+  parent_id?: string | null;
+  source?: string;
+  milestone?: string | null;
+};
 const cut = (s: string, n = 42) => (s.length > n ? s.slice(0, n) + "…" : s);
 const types = {
   item: ({ data }: any) => (
@@ -57,6 +61,7 @@ export default function Graph({
           x.reason,
           x.parent_id ?? null,
           x.source ?? null,
+          x.milestone ?? null,
           x.retry,
           x.reviewed,
           x.artifacts,
@@ -68,7 +73,7 @@ export default function Graph({
     [tasks],
   );
   const pk = useMemo(
-    () => JSON.stringify(projects.map((p) => [p.id, p.name])),
+    () => JSON.stringify(projects.map((p) => [p.id, p.name, p.milestones])),
     [projects],
   );
   useEffect(() => {
@@ -121,7 +126,24 @@ export default function Graph({
         ),
         "blue",
       );
-    for (const p of projects) shown(p.id);
+    const msId = (p: string, m: string) => "m:" + p + ":" + m;
+    for (const p of projects) {
+      shown(p.id);
+      if (collapsed.includes("p:" + p.id)) continue;
+      const seen = new Set<string>();
+      for (const raw of p.milestones) {
+        const m = raw.trim();
+        if (!m || seen.has(m)) continue;
+        seen.add(m);
+        add(
+          msId(p.id, m),
+          t("ВЕХА", "MILESTONE"),
+          cut(m + " (" + tasks.filter((x) => x.project === p.id && (x.milestone ?? "").trim() === m).length + ")"),
+          "gold",
+        );
+        link("p:" + p.id, msId(p.id, m), t("этап", "milestone"));
+      }
+    }
     for (const x of tasks) {
       const id = x.task_id,
         p = "p:" + x.project;
@@ -162,7 +184,10 @@ export default function Graph({
       const id = x.task_id,
         p = "p:" + x.project;
       if (!ns.has(id)) continue;
-      link(p, id, x.retry ? "task" : t("задача", "task"));
+      const ms = x.milestone?.trim()
+        ? ns.get(msId(x.project, x.milestone.trim()))
+        : undefined;
+      link(ms ? ms.id : p, id, x.retry ? "task" : t("задача", "task"));
       for (const dep of x.depends_on)
         if (ns.has(dep))
           link(
@@ -246,7 +271,9 @@ export default function Graph({
               ? collapse((c) =>
                   c.includes(n.id) ? c.filter((v) => v !== n.id) : [...c, n.id],
                 )
-              : select(String(n.data.task))
+              : n.data.task
+                ? select(String(n.data.task))
+                : undefined
           }
         >
           <MiniMap
