@@ -22,14 +22,27 @@ try {
   );
   console.log("Projects", v.projects.length, "tasks", v.tasks.length);
   assert(v.projects.length >= 1 && v.tasks.length >= 1);
+  console.log(
+    "Kimi enabled",
+    v.projects.filter((x) => x.allowed).length,
+    "observation only",
+    v.projects.filter((x) => !x.allowed).length,
+  );
   await p.locator("tbody tr").first().click();
-  await p.locator(".drawer pre").waitFor();
+  await p.locator(".drawer").waitFor();
   await p.keyboard.press("Escape");
   for (let i = 1; i < 10; i++) {
     await p.locator("nav button").nth(i).click();
     if (i === 3) {
       await p.locator(".react-flow__node").first().waitFor();
-      await p.waitForTimeout(700);
+      const expected = v.projects.filter((x) => !x.archived).length;
+      await p.waitForFunction(
+        (count) =>
+          document.querySelectorAll('.react-flow__node[data-id^="p:"]')
+            .length === count,
+        expected,
+      );
+      console.log("Graph project nodes", expected);
     }
     await p.waitForTimeout(80);
   }

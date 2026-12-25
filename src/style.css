@@ -879,3 +879,83 @@ summary {
   max-width: 100%;
   height: auto;
 }
+.board section {
+  min-width: 0;
+  border: 1px solid var(--line);
+  max-height: 68vh;
+  overflow: auto;
+}
+.board section.target {
+  border-style: dashed;
+  border-color: var(--muted);
+}
+.board section.drop {
+  border-color: var(--accent);
+  background: var(--raised);
+}
+.board section header {
+  position: sticky;
+  top: -8px;
+  background: var(--side);
+  z-index: 1;
+}
+.board button {
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.board button[draggable="true"] {
+  cursor: grab;
+}
+.board button small {
+  max-width: 100%;
+}
+.board button small svg {
+  display: inline;
+}
+.editor,
+.editor label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.editor {
+  gap: 16px;
+  margin-block: 16px;
+}
+.editor label {
+  color: var(--muted);
+  font-size: 13px;
+}
+.editor input,
+.editor select,
+.editor textarea {
+  font-size: 14px;
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  width: 100%;
+  padding: 10px;
+  white-space: pre-wrap;
+}
+.editor button {
+  justify-content: center;
+  white-space: normal;
+}
+.editor [role="alert"] {
+  color: var(--red);
+}
+.drawer small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.lane-links {
+  margin-bottom: 12px;
+}
+.lane-links button {
+  font-size: 12px;
+  padding: 5px 10px;
+}
+.lane-links em {
+  color: var(--accent);
+}

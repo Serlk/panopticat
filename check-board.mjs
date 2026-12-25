@@ -1,0 +1,63 @@
+import { chromium } from "playwright";
+import { strict as assert } from "node:assert";
+const port = Number(process.argv[2]);
+assert(port > 1024 && port !== 8765);
+const b = await chromium.launch({ headless: true, chromiumSandbox: true });
+try {
+  const p = await b.newPage({ viewport: { width: 1440, height: 950 } });
+  p.setDefaultTimeout(7500);
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.name));
+  await p.goto("http://127.0.0.1:" + port);
+  console.log((await p.locator("pre").innerText()).split(" ").at(-1));
+  const nav = (i) => p.locator("nav button").nth(i).click();
+  await nav(3);
+  const nodes = p.locator(".react-flow__node");
+  await nodes.filter({ hasText: "watch (0)" }).waitFor();
+  assert.equal(await nodes.count(), 4);
+  await nav(4);
+  const card = p.locator("[data-lane=CREATED] button");
+  await p.getByText("Новая задача", { exact: true }).click();
+  const edit = p.locator(".editor");
+  await edit.locator("select").first().selectOption({ index: 1 });
+  assert.equal(await edit.locator("option[value=kimi]").isDisabled(), true);
+  await edit.locator("input").fill("<img src=x onerror=alert(1)>");
+  await edit.locator("textarea").fill("Check");
+  await edit.locator("select").last().selectOption("4");
+  await edit.getByText("Сохранить").click();
+  await card.waitFor();
+  assert.equal(await card.locator("img").count(), 0);
+  await card.dragTo(p.locator("[data-lane=IN_PROGRESS]"));
+  const active = p.locator("[data-lane=IN_PROGRESS] button");
+  await active.waitFor();
+  assert.match(await active.innerText(), /P\+4/);
+  await active.click();
+  await p.locator(".drawer").getByText("Подзадача", { exact: true }).click();
+  await edit.locator("input").fill("child");
+  await edit.getByText("Сохранить").click();
+  await card.waitFor();
+  await nav(3);
+  await nodes.filter({ hasText: "watch (2)" }).waitFor();
+  assert.equal(await nodes.count(), 6);
+  assert.equal(await p.locator(".react-flow__edge").count(), 5);
+  assert.equal(await p.locator(".react-flow__node img").count(), 0);
+  await nodes.filter({ hasText: "watch (2)" }).click();
+  await nodes.filter({ hasText: "child" }).waitFor({ state: "detached" });
+  assert.equal(await nodes.count(), 4);
+  await nav(4);
+  await p.reload();
+  await nav(4);
+  await active.waitFor();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await active.click();
+  await edit.locator("select").nth(1).selectOption("COMPLETED");
+  await edit.getByText("Сохранить").click();
+  await active.waitFor({ state: "detached" });
+  assert.equal(await p.locator("[data-lane=COMPLETED] button").count(), 2);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Board, drag, persistence, watch-only, chat, mobile, graph and HTML checks passed",
+  );
+} finally {
+  await b.close();
+}

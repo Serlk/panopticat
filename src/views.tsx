@@ -52,7 +52,7 @@ export function Empty({ t }: { t: T }) {
     </p>
   );
 }
-export function TaskTable({ tasks, t, select }: Props) {
+export function TaskTable({ tasks, t, select, data }: Props) {
   return (
     <section className="card">
       <header>
@@ -84,7 +84,10 @@ export function TaskTable({ tasks, t, select }: Props) {
                     {x.task_id.slice(0, 8)} · {x.kind}
                   </small>
                 </td>
-                <td>{x.project}</td>
+                <td>
+                  {data.projects.find((v) => v.id === x.project)?.name ||
+                    x.project}
+                </td>
                 <td>
                   <span
                     className={"dot " + (x.owner === "kimi" ? "blue" : "gold")}
@@ -233,135 +236,68 @@ export function Agents({ tasks, events, select, t, data }: Props) {
           </section>
         );
       })}
-      {tasks.map((x) => {
-        const es = events.filter((e) => e.task_id === x.task_id);
-        const start = x.history.findLast((h) => h[1] === "RUNNING")?.[0];
-        const units = data.units.filter((u) => u.task === x.task_id);
-        const cpu = units
-          .filter((u) => typeof u.cpu === "number")
-          .map((u) => u.cpu as number);
-        const ram = units
-          .filter((u) => typeof u.ram === "number")
-          .map((u) => u.ram as number);
-        return (
-          <section
-            className="card pad pointer"
-            key={x.task_id}
-            onClick={() => select(x.task_id)}
-          >
-            <div className="row">
-              <b>
-                {x.owner} · {x.task_id.slice(0, 8)}
-              </b>
-              <Badge s={x.status} />
-            </div>
-            <p>{x.title}</p>
-            <small>
-              {x.project} / {x.owner === "kimi" ? x.model : "OpenAI · UNKNOWN"}{" "}
-              · {x.session || "UNKNOWN"}
-            </small>
-            <small>
-              {clock(start || 0)} → {clock(x.updated)} ·{" "}
-              {duration(
-                x.status === "RUNNING" && start
-                  ? Date.now() / 1000 - start
-                  : x.execution_time,
-              )}
-            </small>
-            <p>
-              {es[0]?.event_type || "UNKNOWN"} {es[0]?.sanitized_payload.tool}{" "}
-              {x.reason}
-            </p>
-            <small>
-              {es.filter((v) => v.event_type === "TOOL_STARTED").length}{" "}
-              {t("вызовов в ленте", "calls in feed")} · {x.changed.length}{" "}
-              {t("файлов", "files")} · {x.tests.length}{" "}
-              {t("проверок", "checks")}
-            </small>
-            <small>
-              CPU ·{" "}
-              {cpu.length
-                ? cpu.reduce((a, b) => a + b).toFixed(1) + "%"
-                : "UNKNOWN"}{" "}
-              / RAM ·{" "}
-              {ram.length
-                ? Math.round(ram.reduce((a, b) => a + b) / 1048576) + " MiB"
-                : "UNKNOWN"}
-            </small>
-          </section>
-        );
-      })}
-      {!tasks.length && !codex.length && <Empty t={t} />}
-    </div>
-  );
-}
-export function Board({ tasks, select, t, data }: Props) {
-  const cols = [
-    ["Backlog", "CREATED"],
-    ["Ready", "QUEUED"],
-    ["Running", "RUNNING", "APPLYING"],
-    ["Blocked", "BLOCKED"],
-    ["Review", "REVIEW_PENDING"],
-    ["Changes", "CHANGES_REQUESTED"],
-    ["Approved", "APPROVED"],
-    ["Completed", "COMPLETED", "APPLIED"],
-    ["Failed", "FAILED", "REJECTED", "CANCELLED"],
-  ];
-  return (
-    <div className="board">
-      {cols.map(([name, ...states], i) => {
-        const list = tasks.filter((x) =>
-          states.includes(
-            x.status === "QUEUED" &&
-              x.depends_on.some(
-                (id) =>
-                  !data.tasks.some(
-                    (y) =>
-                      y.task_id === id &&
-                      ["APPLIED", "COMPLETED"].includes(y.status),
-                  ),
-              )
-              ? "BLOCKED"
-              : x.status,
-          ),
-        );
-        return (
-          <section key={name}>
-            <header>
-              <b>
-                {t(
-                  [
-                    "Планы",
-                    "Готовы",
-                    "В работе",
-                    "Блокировка",
-                    "Ревью",
-                    "Доработка",
-                    "Одобрены",
-                    "Завершены",
-                    "Ошибки",
-                  ][i],
-                  name,
-                )}
-              </b>
-              <em>{list.length}</em>
-            </header>
-            {list.map((x) => (
-              <button
-                className="card pad"
-                key={x.task_id}
-                onClick={() => select(x.task_id)}
-              >
-                <small>
-                  {x.project} · {x.owner}
-                </small>
-                {x.title}
+      {tasks
+        .filter((x) => x.source === "worker")
+        .map((x) => {
+          const es = events.filter((e) => e.task_id === x.task_id);
+          const start = x.history.findLast((h) => h[1] === "RUNNING")?.[0];
+          const units = data.units.filter((u) => u.task === x.task_id);
+          const cpu = units
+            .filter((u) => typeof u.cpu === "number")
+            .map((u) => u.cpu as number);
+          const ram = units
+            .filter((u) => typeof u.ram === "number")
+            .map((u) => u.ram as number);
+          return (
+            <section
+              className="card pad pointer"
+              key={x.task_id}
+              onClick={() => select(x.task_id)}
+            >
+              <div className="row">
+                <b>
+                  {x.owner} · {x.task_id.slice(0, 8)}
+                </b>
                 <Badge s={x.status} />
-              </button>
-            ))}
-          </section>
-        );
-      })}
+              </div>
+              <p>{x.title}</p>
+              <small>
+                {x.project} /{" "}
+                {x.owner === "kimi" ? x.model : "OpenAI · UNKNOWN"} ·{" "}
+                {x.session || "UNKNOWN"}
+              </small>
+              <small>
+                {clock(start || 0)} → {clock(x.updated)} ·{" "}
+                {duration(
+                  x.status === "RUNNING" && start
+                    ? Date.now() / 1000 - start
+                    : x.execution_time,
+                )}
+              </small>
+              <p>
+                {es[0]?.event_type || "UNKNOWN"} {es[0]?.sanitized_payload.tool}{" "}
+                {x.reason}
+              </p>
+              <small>
+                {es.filter((v) => v.event_type === "TOOL_STARTED").length}{" "}
+                {t("вызовов в ленте", "calls in feed")} · {x.changed.length}{" "}
+                {t("файлов", "files")} · {x.tests.length}{" "}
+                {t("проверок", "checks")}
+              </small>
+              <small>
+                CPU ·{" "}
+                {cpu.length
+                  ? cpu.reduce((a, b) => a + b).toFixed(1) + "%"
+                  : "UNKNOWN"}{" "}
+                / RAM ·{" "}
+                {ram.length
+                  ? Math.round(ram.reduce((a, b) => a + b) / 1048576) + " MiB"
+                  : "UNKNOWN"}
+              </small>
+            </section>
+          );
+        })}
+      {!tasks.length && !codex.length && <Empty t={t} />}
     </div>
   );
 }
@@ -401,7 +337,9 @@ export function Timeline({ tasks, t, select }: Props) {
           onClick={() => select(x.task_id)}
         >
           <b>
-            {x.owner === "codex" ? "kimi → " : ""}
+            {x.source === "worker" && x.reason && x.owner === "codex"
+              ? "kimi → "
+              : ""}
             {x.owner} · {x.task_id.slice(0, 6)}
           </b>
           <div>

@@ -68,7 +68,7 @@ export type Control = (
   value?: unknown,
   id?: string,
   extra?: object,
-) => Promise<void>;
+) => Promise<boolean>;
 export type T = (ru: string, en: string) => string;
 export async function api(endpoint: string, body?: object, csrf = "") {
   const r = await fetch(

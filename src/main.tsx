@@ -44,7 +44,6 @@ import {
   Activity,
   TaskTable,
   Trend,
-  Board,
   Projects,
   Timeline,
   Agents,
@@ -53,6 +52,7 @@ import {
   Empty,
 } from "./views";
 import "./style.css";
+import { Board, Editor } from "./Board";
 const Graph = lazy(() => import("./Graph"));
 const icons = [
   LayoutDashboard,
@@ -229,6 +229,7 @@ function App() {
         session?.csrf,
       );
       await refresh();
+      return true;
     } catch {
       fail(
         t(
@@ -236,6 +237,7 @@ function App() {
           "Request refused. Check permissions and task state.",
         ),
       );
+      return false;
     }
   };
   if (!allowed || !d)
@@ -278,7 +280,13 @@ function App() {
       (!status || x.status === status) &&
       (!hours || now - x.updated < hours * 3600) &&
       (!q ||
-        [x.title, x.project, x.task_id, x.summary]
+        [
+          x.title,
+          x.project,
+          x.task_id,
+          x.summary,
+          d.projects.find((v) => v.id === x.project)?.name,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(q.toLowerCase())),
@@ -297,17 +305,22 @@ function App() {
   const p = { tasks, data: d, events, select, t, control, manage };
   const count = (...s: string[]) =>
     tasks.filter((x) => s.includes(x.status)).length;
+  const workers = tasks.filter(
+    (x) => x.source === "worker" && x.status === "RUNNING",
+  ).length;
   const blocked = tasks.filter(
     (x) =>
-      x.status === "QUEUED" &&
-      (d.controls.paused ||
-        x.depends_on.some(
-          (k) =>
-            !d.tasks.some(
-              (y) =>
-                y.task_id === k && ["APPLIED", "COMPLETED"].includes(y.status),
-            ),
-        )),
+      ["BLOCKED", "STALE"].includes(x.status) ||
+      (x.status === "QUEUED" &&
+        (d.controls.paused ||
+          x.depends_on.some(
+            (k) =>
+              !d.tasks.some(
+                (y) =>
+                  y.task_id === k &&
+                  ["APPLIED", "COMPLETED"].includes(y.status),
+              ),
+          ))),
   ).length;
   const lastCodex = new Map<string, EventRow>();
   for (const ev of events)
@@ -328,7 +341,7 @@ function App() {
     },
     {
       label: t("В работе", "Running"),
-      v: count("RUNNING"),
+      v: count("RUNNING", "IN_PROGRESS"),
       sub: count("QUEUED") + t(" в очереди", " queued"),
       Icon: Radio,
       to: 2,
@@ -441,6 +454,9 @@ function App() {
               {d.projects.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name}
+                  {d.projects.some((v) => v.name === x.name && v.id !== x.id)
+                    ? " · " + x.root
+                    : ""}
                 </option>
               ))}
             </select>
@@ -519,6 +535,9 @@ function App() {
               <option value="">{t("Все агенты", "All agents")}</option>
               <option value="kimi">Kimi</option>
               <option value="codex">Codex</option>
+              <option value="unassigned">
+                {t("Без исполнителя", "Unassigned")}
+              </option>
             </select>
             <select
               aria-label="Status"
@@ -589,11 +608,10 @@ function App() {
                       </div>
                     ))}
                     <small>
-                      {activeCodex + count("RUNNING")}{" "}
+                      {activeCodex + workers}{" "}
                       {t("активных агентов", "active agents")} ·{" "}
-                      {d.units.length} {t("песочниц", "sandboxes")} ·{" "}
-                      {count("RUNNING")} / {c.parallel || d.max}{" "}
-                      {t("воркеров", "workers")}
+                      {d.units.length} {t("песочниц", "sandboxes")} · {workers}{" "}
+                      / {c.parallel || d.max} {t("воркеров", "workers")}
                     </small>
                   </section>
                   <Activity {...p} events={events.slice(0, 10)} />
@@ -601,17 +619,43 @@ function App() {
               </div>
             </>
           )}
-          {page === 1 && <Projects {...p} list={list} />}
+          {page === 1 && (
+            <>
+              {manage && (
+                <div className="row wrap tools">
+                  <button onClick={() => control("rescan")}>
+                    {t("Найти проекты", "Scan projects")}
+                  </button>
+                  <small>
+                    {t(
+                      "Автопоиск каждые 5 минут. WATCH разрешает только наблюдение.",
+                      "Discovery runs every 5 minutes. WATCH means observation only.",
+                    )}
+                  </small>
+                </div>
+              )}
+              <Projects {...p} list={list} />
+            </>
+          )}
           {page === 2 && <Agents {...p} />}
           {page === 3 &&
-            (tasks.length ? (
+            (list.length ? (
               <Suspense fallback={<p>…</p>}>
-                <Graph tasks={tasks} select={select} t={t} />
+                <Graph
+                  projects={list.filter((v) => project || !v.archived)}
+                  tasks={tasks.filter(
+                    (x) =>
+                      project ||
+                      !d.projects.find((v) => v.id === x.project)?.archived,
+                  )}
+                  select={select}
+                  t={t}
+                />
               </Suspense>
             ) : (
               <Empty t={t} />
             ))}
-          {page === 4 && <Board {...p} />}
+          {page === 4 && <Board {...p} project={project} />}
           {page === 5 && <Timeline {...p} />}
           {page === 6 && (
             <TaskTable
@@ -707,8 +751,15 @@ function App() {
                     {t("задач", "tasks")} · {duration(usage)}
                   </p>
                   <small>
-                    {tasks.filter((x) => x.owner === "codex").length} fallback ·{" "}
-                    {tasks.reduce((n, x) => n + x.iterations, 0)}{" "}
+                    {
+                      tasks.filter(
+                        (x) =>
+                          x.source === "worker" &&
+                          x.owner === "codex" &&
+                          x.reason,
+                      ).length
+                    }{" "}
+                    fallback · {tasks.reduce((n, x) => n + x.iterations, 0)}{" "}
                     {t("доработок", "iterations")}
                   </small>
                   <p>
@@ -808,15 +859,19 @@ function App() {
           )}
         </div>
       </main>
-      {selected && (
-        <Detail
-          key={id}
-          item={selected}
-          t={t}
-          control={control}
-          manage={manage}
-          close={() => select("")}
-        />
+      {selected && selected.source !== "worker" ? (
+        <Editor key={id} {...p} item={selected} close={() => select("")} />
+      ) : (
+        selected && (
+          <Detail
+            key={id}
+            item={selected}
+            t={t}
+            control={control}
+            manage={manage}
+            close={() => select("")}
+          />
+        )
       )}
     </div>
   );

@@ -5,5 +5,6 @@ export type Task = {
  summary:string; changed:string[]; tests:{exit:number;at:number}[]; session:string|null;
  result_revision:string|null; base_revision:string; approval:string|null; reviewed:string|null;
  artifacts:number; priority:number; iterations:number; inBytes:number;outBytes:number; commit:string|null;
+ source?:string; parent_id?:string|null; planning_parent?:string; version?:number; criteria?:string;
  mode:string; retry:string|null
 }
