@@ -959,3 +959,48 @@ summary {
 .lane-links em {
   color: var(--accent);
 }
+.quota h3 {
+  margin-bottom: 14px;
+}
+.quota small {
+  display: block;
+  margin: 7px 0;
+}
+.quota > button,
+.quota a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0;
+}
+.quota a {
+  color: var(--blue);
+}
+.quota-meter {
+  margin: 18px 0 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.quota-meter strong {
+  font-size: 16px;
+}
+.quota-track {
+  height: 7px;
+  background: var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 10px 0;
+}
+.quota-track > div {
+  height: 100%;
+  border-radius: 8px;
+}
+.quota-input {
+  display: grid;
+  grid-template-columns: minmax(75px, 1fr) minmax(0, 2fr);
+  gap: 8px;
+}
+.quota-input input {
+  padding: 7px;
+  font-size: 12px;
+}

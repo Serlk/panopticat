@@ -26,10 +26,23 @@ export type Project = {
   safe: boolean;
 };
 export type Data = {
+  kimi_snapshot: {
+    at: number;
+    windows: {
+      period: "five_hours" | "week" | "month";
+      remaining: number;
+      resetsAt?: number | null;
+    }[];
+  };
   codex_limits: {
+    tokens?: { lifetimeTokens?: number; peakDailyTokens?: number };
+    attempt?: number;
+    allowed?: boolean;
+    failed?: boolean;
     at: number;
     windows: {
       window: string;
+      group?: string;
       usedPercent: number;
       resetsAt?: number;
       windowDurationMins?: number;

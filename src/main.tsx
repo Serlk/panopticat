@@ -1,3 +1,5 @@
+import { filterData } from "./filter";
+import { Quotas } from "./Quotas";
 import { createRoot } from "react-dom/client";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
@@ -106,6 +108,8 @@ function App() {
     [compact, fold] = useState(localStorage.fold === "1");
   const [project, filter] = useState(""),
     [q, search] = useState(""),
+    [scanning, scan] = useState(false),
+    [scanCount, scanned] = useState<number>(),
     [owner, agent] = useState(""),
     [status, state] = useState(""),
     [hours, range] = useState(0),
@@ -273,35 +277,25 @@ function App() {
       </main>
     );
   const now = Date.now() / 1000;
-  const tasks = d.tasks.filter(
-    (x) =>
-      (!project || x.project === project) &&
-      (!owner || x.owner === owner) &&
-      (!status || x.status === status) &&
-      (!hours || now - x.updated < hours * 3600) &&
-      (!q ||
-        [
-          x.title,
-          x.project,
-          x.task_id,
-          x.summary,
-          d.projects.find((v) => v.id === x.project)?.name,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(q.toLowerCase())),
+  const { tasks, list, events } = filterData(
+    d,
+    q,
+    project,
+    owner,
+    status,
+    hours,
+    now,
   );
-  const events = d.events.filter(
-    (x) =>
-      (!project || x.project_id === project) &&
-      (!owner || x.agent_id.startsWith(owner)) &&
-      (!hours || now - x.timestamp < hours * 3600) &&
-      (page !== 8 ||
-        !q ||
-        JSON.stringify(x).toLowerCase().includes(q.toLowerCase())),
-  );
-  const list = d.projects.filter((x) => !project || x.id === project),
-    selected = d.tasks.find((x) => x.task_id === id);
+  const selected = d.tasks.find((x) => x.task_id === id);
+  const graphProjects = list.filter((x) => project || !x.archived);
+  const resetFilters = () => {
+    filter("");
+    search("");
+    agent("");
+    state("");
+    range(0);
+  };
+  const jobStats = tasks.filter((x) => x.source === "worker");
   const p = { tasks, data: d, events, select, t, control, manage };
   const count = (...s: string[]) =>
     tasks.filter((x) => s.includes(x.status)).length;
@@ -361,7 +355,7 @@ function App() {
       to: 4,
     },
   ];
-  const usage = tasks.reduce((sum, x) => sum + x.execution_time, 0);
+  const usage = jobStats.reduce((sum, x) => sum + x.execution_time, 0);
   const exportView = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
@@ -448,17 +442,27 @@ function App() {
             <select
               aria-label="Project"
               value={project}
-              onChange={(ev) => filter(ev.target.value)}
+              onChange={(ev) => {
+                filter(ev.target.value);
+                search("");
+              }}
             >
               <option value="">{t("Все проекты", "All projects")}</option>
-              {d.projects.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                  {d.projects.some((v) => v.name === x.name && v.id !== x.id)
-                    ? " · " + x.root
-                    : ""}
-                </option>
-              ))}
+              {d.projects
+                .filter(
+                  (v) =>
+                    !q.trim() ||
+                    v.id === project ||
+                    list.some((y) => y.id === v.id),
+                )
+                .map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                    {d.projects.some((v) => v.name === x.name && v.id !== x.id)
+                      ? " · " + x.root
+                      : ""}
+                  </option>
+                ))}
             </select>
           </div>
           <span className="spacer" />
@@ -518,11 +522,13 @@ function App() {
             <label className="row">
               <Search size={16} />
               <input
+                type="search"
+                aria-label="Search"
                 value={q}
                 placeholder={
                   page === 8
                     ? t("Поиск событий", "Search events")
-                    : t("Найти задачу", "Find tasks")
+                    : t("Проект, путь или задача", "Project, path or task")
                 }
                 onChange={(ev) => search(ev.target.value)}
               />
@@ -560,6 +566,23 @@ function App() {
               <option value={168}>7 d</option>
             </select>
           </div>
+          {(q.trim() || owner || status || project || hours > 0) && (
+            <div className="row wrap tools">
+              <span role="status">
+                {t("Проекты", "Projects")} · {list.length}　
+                {t("Задачи", "Tasks")} · {tasks.length}　
+                {t("События", "Events")} · {events.length}
+              </span>
+              <button onClick={resetFilters}>
+                {t("Сбросить фильтры", "Reset filters")}
+              </button>
+              {page === 0 && q.trim() && list.length > 0 && (
+                <button onClick={() => show(1)}>
+                  {t("Показать проекты", "Show projects")}
+                </button>
+              )}
+            </div>
+          )}
           {page === 0 && (
             <>
               <div className="stats">
@@ -623,9 +646,28 @@ function App() {
             <>
               {manage && (
                 <div className="row wrap tools">
-                  <button onClick={() => control("rescan")}>
+                  <button
+                    disabled={scanning}
+                    onClick={async () => {
+                      scan(true);
+                      scanned(undefined);
+                      if (await control("rescan")) scanned(d.projects.length);
+                      scan(false);
+                    }}
+                  >
                     {t("Найти проекты", "Scan projects")}
                   </button>
+                  {scanning ? (
+                    <span role="status">{t("Идёт поиск…", "Scanning…")}</span>
+                  ) : (
+                    scanCount !== undefined && (
+                      <span role="status">
+                        {t("Добавлено", "Added")} ·{" "}
+                        {Math.max(0, d.projects.length - scanCount)}　
+                        {t("Всего", "Total")} · {d.projects.length}
+                      </span>
+                    )
+                  )}
                   <small>
                     {t(
                       "Автопоиск каждые 5 минут. WATCH разрешает только наблюдение.",
@@ -634,15 +676,16 @@ function App() {
                   </small>
                 </div>
               )}
-              <Projects {...p} list={list} />
+              {list.length ? <Projects {...p} list={list} /> : <Empty t={t} />}
             </>
           )}
           {page === 2 && <Agents {...p} />}
           {page === 3 &&
-            (list.length ? (
+            (graphProjects.length ? (
               <Suspense fallback={<p>…</p>}>
                 <Graph
-                  projects={list.filter((v) => project || !v.archived)}
+                  key={JSON.stringify([q, project, owner, status, hours])}
+                  projects={graphProjects}
                   tasks={tasks.filter(
                     (x) =>
                       project ||
@@ -670,84 +713,16 @@ function App() {
           {page === 7 && (
             <>
               <div className="tiles">
-                <section className="card pad">
-                  <h3>
-                    Kimi Code <Badge s={breaker.state} />
-                  </h3>
-                  <p>
-                    {breaker.reason ||
-                      t("Нет активной блокировки", "No active block")}
-                  </p>
-                  <small>
-                    {t("Следующая проверка", "Next probe")} ·{" "}
-                    {breaker.next
-                      ? new Date(breaker.next * 1000).toLocaleString()
-                      : "—"}
-                  </small>
-                  <p>
-                    {t("Остаток квоты", "Remaining quota")} · UNKNOWN · /usage
-                  </p>
-                  <p>
-                    {t("Недоступность", "Downtime")} ·{" "}
-                    {duration(
-                      breaker.downtime +
-                        (breaker.since ? now - breaker.since : 0),
-                    )}
-                  </p>
-                </section>
-                <section className="card pad">
-                  <h3>Codex</h3>
-                  {d.codex_limits.windows.length ? (
-                    d.codex_limits.windows.map((w) => (
-                      <p key={w.window}>
-                        {w.windowDurationMins
-                          ? w.windowDurationMins + " min"
-                          : w.window}{" "}
-                        · {w.usedPercent}% {t("использовано", "used")}
-                        {w.resetsAt && (
-                          <small>
-                            {t("Обновление", "Reset")} ·{" "}
-                            {new Date(w.resetsAt * 1000).toLocaleString()}
-                          </small>
-                        )}
-                      </p>
-                    ))
-                  ) : (
-                    <p>{t("Квота", "Quota")} · UNKNOWN</p>
-                  )}
-                  {d.codex_limits.at > 0 && (
-                    <small>
-                      {t("Снимок", "Snapshot")} ·{" "}
-                      {new Date(d.codex_limits.at * 1000).toLocaleString()}
-                    </small>
-                  )}
-                  {manage && (
-                    <button
-                      disabled={now - d.codex_limits.at < 60}
-                      onClick={() => control("codex_limits")}
-                    >
-                      {t("Запросить лимиты Codex", "Read Codex limits")}
-                    </button>
-                  )}
-                  <p>
-                    {t("Токены в выборке", "Sampled tokens")} ·{" "}
-                    {events
-                      .filter((x) => x.source === "codex")
-                      .reduce(
-                        (s, x) =>
-                          s +
-                          Number(x.sanitized_payload.input_tokens || 0) +
-                          Number(x.sanitized_payload.output_tokens || 0),
-                        0,
-                      ) || "UNKNOWN"}
-                  </p>
-                  <p>{t("Стоимость", "Cost")} · NOT AVAILABLE</p>
-                </section>
+                <Quotas {...p} />
                 <section className="card pad">
                   <h3>{t("Выполнение", "Execution")}</h3>
                   <p>
-                    {d.calls} MCP · {d.request_events.TASK_STARTED || 0}{" "}
-                    {t("запусков Kimi", "Kimi runs")} · {tasks.length}{" "}
+                    {t("Всего", "Overall")} · {d.calls} MCP ·{" "}
+                    {d.request_events.TASK_STARTED || 0}{" "}
+                    {t("запусков Kimi", "Kimi runs")}
+                  </p>
+                  <p>
+                    {t("В выборке", "Filtered")} · {jobStats.length}{" "}
                     {t("задач", "tasks")} · {duration(usage)}
                   </p>
                   <small>
@@ -769,7 +744,7 @@ function App() {
                     B · {t("данные CLI", "CLI payloads")}
                   </p>
                   <small>
-                    {[...new Set(tasks.map((x) => x.model))].join(", ")}
+                    {[...new Set(jobStats.map((x) => x.model))].join(", ")}
                   </small>
                 </section>
               </div>

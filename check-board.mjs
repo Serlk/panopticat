@@ -11,7 +11,17 @@ try {
   await p.goto("http://127.0.0.1:" + port);
   console.log((await p.locator("pre").innerText()).split(" ").at(-1));
   const nav = (i) => p.locator("nav button").nth(i).click();
+  await nav(1);
+  const search = p.getByLabel("Search", { exact: true });
+  await search.fill("  WaTcH ");
+  assert.equal(await p.locator(".tiles section").count(), 1);
   await nav(3);
+  await p.locator(".react-flow__node").first().waitFor();
+  assert.equal(await p.locator(".react-flow__node").count(), 1);
+  await search.fill("no-result-here");
+  await p.locator(".empty").waitFor();
+  await p.getByText("Сбросить фильтры").click();
+
   const nodes = p.locator(".react-flow__node");
   await nodes.filter({ hasText: "watch (0)" }).waitFor();
   assert.equal(await nodes.count(), 4);
@@ -54,6 +64,14 @@ try {
   await edit.getByText("Сохранить").click();
   await active.waitFor({ state: "detached" });
   assert.equal(await p.locator("[data-lane=COMPLETED] button").count(), 2);
+  await nav(7);
+  await p.getByText("Внести остаток").click();
+  await p.locator('input[name="week"]').fill("37");
+  await p.getByText("Сохранить снимок").click();
+  await p.getByText("37% осталось").waitFor();
+  await p.reload();
+  await nav(7);
+  await p.getByText("37% осталось").waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "Board, drag, persistence, watch-only, chat, mobile, graph and HTML checks passed",
