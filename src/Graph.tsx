@@ -14,8 +14,10 @@ import "@xyflow/react/dist/style.css";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { criticalPath } from "./path.ts";
 import type { Task } from "./types";
-import { color, type T } from "./api";
+import { color, type T, type Project } from "./api";
 const elk = new ELK();
+type TaskX = Task & { parent_id?: string | null; source?: string };
+const cut = (s: string, n = 42) => (s.length > n ? s.slice(0, n) + "…" : s);
 const types = {
   item: ({ data }: any) => (
     <div className={"node " + data.cls}>
@@ -28,10 +30,12 @@ const types = {
 };
 export default function Graph({
   tasks,
+  projects,
   select,
   t,
 }: {
-  tasks: Task[];
+  tasks: TaskX[];
+  projects: Project[];
   select: (id: string) => void;
   t: T;
 }) {
@@ -45,21 +49,36 @@ export default function Graph({
       JSON.stringify(
         tasks.map((x) => [
           x.task_id,
+          x.project,
+          x.title,
+          x.kind,
           x.status,
+          x.owner,
+          x.reason,
+          x.parent_id ?? null,
+          x.source ?? null,
+          x.retry,
+          x.reviewed,
           x.artifacts,
           x.iterations,
-          x.owner,
           x.tests.length,
           x.commit,
         ]),
       ),
     [tasks],
   );
+  const pk = useMemo(
+    () => JSON.stringify(projects.map((p) => [p.id, p.name])),
+    [projects],
+  );
   useEffect(() => {
     let valid = true;
     const path = critical ? criticalPath(tasks) : [];
     const ns = new Map<string, Node>(),
       es: Edge[] = [];
+    const byProj = new Map<string, number>();
+    for (const x of tasks)
+      byProj.set(x.project, (byProj.get(x.project) ?? 0) + 1);
     function add(
       id: string,
       kind: string,
@@ -88,43 +107,74 @@ export default function Graph({
         labelBgStyle: { fill: "var(--panel)" },
       });
     }
+    const shown = (p: string) =>
+      add(
+        "p:" + p,
+        t("ПРОЕКТ", "PROJECT"),
+        cut(
+          (collapsed.includes("p:" + p) ? "+ " : "− ") +
+            (projects.find((q) => q.id === p)?.name ?? p) +
+            " (" +
+            (byProj.get(p) ?? 0) +
+            ")",
+          48,
+        ),
+        "blue",
+      );
+    for (const p of projects) shown(p.id);
     for (const x of tasks) {
       const id = x.task_id,
         p = "p:" + x.project;
-      add(
-        p,
-        t("ПРОЕКТ", "PROJECT"),
-        (collapsed.includes(p) ? "+ " : "− ") + x.project,
-        "blue",
-      );
+      if (!ns.has(p)) shown(x.project);
       if (collapsed.includes(p)) continue;
       add(
         id,
         x.kind + "  /  " + x.status,
-        x.title,
+        cut(x.title),
         color(x.status) + (path.includes(id) ? " critical" : ""),
         id,
       );
+      const agent = "a:" + id;
+      if (x.owner && x.owner !== "unassigned") {
+        const fallback =
+          x.owner === "codex" && x.source === "worker" && !!x.reason;
+        add(
+          agent,
+          fallback ? "FALLBACK" : "ASSIGNED",
+          x.owner + " · " + id.slice(0, 7),
+          fallback ? "gold" : "blue",
+          id,
+        );
+      }
+      if (detail) {
+        for (const [kind, text] of [
+          ["tests", x.tests.length ? String(x.tests.length) : ""],
+          ["review", x.reviewed?.slice(0, 9)],
+          ["artifacts", x.artifacts ? String(x.artifacts) : ""],
+          ["commit", x.commit?.slice(0, 9)],
+        ]) {
+          if (!text || !kind) continue;
+          add(kind + id, kind, text, "green", id);
+        }
+      }
+    }
+    for (const x of tasks) {
+      const id = x.task_id,
+        p = "p:" + x.project;
+      if (!ns.has(id)) continue;
       link(p, id, x.retry ? "task" : t("задача", "task"));
       for (const dep of x.depends_on)
-        if (tasks.some((q) => q.task_id === dep))
+        if (ns.has(dep))
           link(
             dep,
             id,
             x.status === "QUEUED" ? "blocks" : "depends",
             path.includes(dep) && path.indexOf(id) === path.indexOf(dep) + 1,
           );
-      if (x.retry && tasks.some((q) => q.task_id === x.retry))
-        link(id, x.retry, "retry");
-      const agent = "a:" + id;
-      add(
-        agent,
-        x.owner === "codex" ? "FALLBACK" : "WORKER",
-        x.owner + " · " + id.slice(0, 7),
-        x.owner === "codex" ? "gold" : "blue",
-        id,
-      );
-      link(id, agent, "assigned");
+      if (x.parent_id && ns.has(x.parent_id))
+        link(x.parent_id, id, t("подзадача", "subtask"));
+      if (x.retry && ns.has(x.retry)) link(id, x.retry, "retry");
+      if (ns.has("a:" + id)) link(id, "a:" + id, "assigned");
       if (detail) {
         for (const [kind, text, edge] of [
           ["tests", x.tests.length ? String(x.tests.length) : "", "tested"],
@@ -133,7 +183,6 @@ export default function Graph({
           ["commit", x.commit?.slice(0, 9), "integrated"],
         ]) {
           if (!text || !kind || !edge) continue;
-          add(kind + id, kind, text, "green", id);
           link(id, kind + id, edge);
         }
       }
@@ -156,19 +205,18 @@ export default function Graph({
       })
       .then((g) => {
         if (!valid) return;
-        setNodes((old) => {
-          const byId = new Map(old.map((n) => [n.id, n.position]));
-          return g.children!.map((c) => ({
+        setNodes(
+          g.children!.map((c) => ({
             ...ns.get(c.id)!,
-            position: byId.get(c.id) || { x: c.x!, y: c.y! },
-          }));
-        });
+            position: { x: c.x!, y: c.y! },
+          })),
+        );
         setEdges(es);
       });
     return () => {
       valid = false;
     };
-  }, [all, detail, critical, collapsed, t]);
+  }, [all, pk, detail, critical, collapsed, t]);
   return (
     <section className="card">
       <div className="row pad">
