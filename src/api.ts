@@ -26,6 +26,15 @@ export type Project = {
   safe: boolean;
 };
 export type Data = {
+  codex_limits: {
+    at: number;
+    windows: {
+      window: string;
+      usedPercent: number;
+      resetsAt?: number;
+      windowDurationMins?: number;
+    }[];
+  };
   projects: Project[];
   tasks: Task[];
   events: EventRow[];

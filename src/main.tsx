@@ -653,9 +653,38 @@ function App() {
                 </section>
                 <section className="card pad">
                   <h3>Codex</h3>
-                  <p>
-                    {t("Доступность и квота", "Availability & quota")} · UNKNOWN
-                  </p>
+                  {d.codex_limits.windows.length ? (
+                    d.codex_limits.windows.map((w) => (
+                      <p key={w.window}>
+                        {w.windowDurationMins
+                          ? w.windowDurationMins + " min"
+                          : w.window}{" "}
+                        · {w.usedPercent}% {t("использовано", "used")}
+                        {w.resetsAt && (
+                          <small>
+                            {t("Обновление", "Reset")} ·{" "}
+                            {new Date(w.resetsAt * 1000).toLocaleString()}
+                          </small>
+                        )}
+                      </p>
+                    ))
+                  ) : (
+                    <p>{t("Квота", "Quota")} · UNKNOWN</p>
+                  )}
+                  {d.codex_limits.at > 0 && (
+                    <small>
+                      {t("Снимок", "Snapshot")} ·{" "}
+                      {new Date(d.codex_limits.at * 1000).toLocaleString()}
+                    </small>
+                  )}
+                  {manage && (
+                    <button
+                      disabled={now - d.codex_limits.at < 60}
+                      onClick={() => control("codex_limits")}
+                    >
+                      {t("Запросить лимиты Codex", "Read Codex limits")}
+                    </button>
+                  )}
                   <p>
                     {t("Токены в выборке", "Sampled tokens")} ·{" "}
                     {events
