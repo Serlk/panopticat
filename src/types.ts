@@ -1,0 +1,9 @@
+export type Task = {
+ task_id:string; project:string; title:string; kind:string; owner:string; phase:string;
+ status:string; created:number; updated:number; history:[number,string][];
+ execution_time:number; depends_on:string[]; reason:string|null; model:string;
+ summary:string; changed:string[]; tests:{exit:number;at:number}[]; session:string|null;
+ result_revision:string|null; base_revision:string; approval:string|null; reviewed:string|null;
+ artifacts:number; priority:number; iterations:number; inBytes:number;outBytes:number; commit:string|null;
+ mode:string; retry:string|null
+}
