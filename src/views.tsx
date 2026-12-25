@@ -1,3 +1,4 @@
+import { ProjectProfile } from "./Profiles";
 import { useEffect, useState } from "react";
 import {
   ChevronRight,
@@ -362,11 +363,14 @@ export function Timeline({ tasks, t, select }: Props) {
 }
 export function Projects({
   list,
+  data,
+  csrf,
+  refresh,
   control,
   manage,
   t,
   tasks,
-}: Props & { list: Project[] }) {
+}: Props & { list: Project[]; csrf: string; refresh: () => Promise<void> }) {
   return (
     <div className="tiles">
       {list.map((p) => {
@@ -377,7 +381,15 @@ export function Projects({
               <FolderGit2 size={18} />
               <b>{p.name}</b>
               <span className="spacer" />
-              <Badge s={p.allowed ? "KIMI" : "WATCH"} />
+              <Badge
+                s={
+                  !p.allowed
+                    ? "WATCH"
+                    : p.kimi_enabled === false
+                      ? "CODEX"
+                      : "KIMI"
+                }
+              />
             </div>
             <p>{p.root}</p>
             <div className="row">
@@ -393,49 +405,65 @@ export function Projects({
               /{q.length} {t("задач выполнено", "tasks completed")}
             </p>
             <small>
-              {p.safe
-                ? "SAFE"
-                : p.allowed
-                  ? "Kimi enabled"
-                  : "Observation only"}{" "}
+              {!p.allowed
+                ? t("Наблюдение", "Observation only")
+                : p.kimi_enabled === false
+                  ? t("Kimi отключена в профиле", "Kimi disabled in profile")
+                  : p.safe
+                    ? "SAFE"
+                    : t("Kimi разрешена", "Kimi enabled")}{" "}
               · {q.filter((x) => x.status === "RUNNING").length}{" "}
               {t("в работе", "running")}
             </small>
-            <details>
+            <ProjectProfile
+              project={p}
+              data={data}
+              csrf={csrf}
+              refresh={refresh}
+              t={t}
+              manage={manage}
+              control={control}
+            />
+            <details key={p.profile_version}>
               <summary>{t("Цели и этапы", "Goals and milestones")}</summary>
               <form
                 onSubmit={(ev) => {
                   ev.preventDefault();
                   const f = new FormData(ev.currentTarget);
                   control("project", null, p.id, {
+                    version: p.profile_version || 0,
                     description: f.get("description"),
                     goals: f.get("goals"),
-                    stage: f.get("stage"),
+                    stage: p.stage,
                     milestones: String(f.get("milestones"))
                       .split("\n")
                       .filter(Boolean),
                   });
                 }}
               >
-                {(["stage", "description", "goals", "milestones"] as const).map(
-                  (k) => (
-                    <label key={k}>
-                      {k}
-                      <textarea
-                        name={k}
-                        defaultValue={
-                          k === "milestones" ? p.milestones.join("\n") : p[k]
-                        }
-                        disabled={!manage}
-                      />
-                    </label>
-                  ),
-                )}
+                {(["description", "goals", "milestones"] as const).map((k) => (
+                  <label key={k}>
+                    {k}
+                    <textarea
+                      name={k}
+                      defaultValue={
+                        k === "milestones" ? p.milestones.join("\n") : p[k]
+                      }
+                      disabled={!manage}
+                    />
+                  </label>
+                ))}
                 {manage && <button>{t("Сохранить", "Save")}</button>}
               </form>
             </details>
             {manage && (
-              <button onClick={() => control("archive", !p.archived, p.id)}>
+              <button
+                onClick={() =>
+                  control("archive", !p.archived, p.id, {
+                    version: p.profile_version || 0,
+                  })
+                }
+              >
                 {p.archived ? t("Вернуть", "Restore") : t("В архив", "Archive")}
               </button>
             )}
@@ -486,6 +514,13 @@ export function Detail({
           <Badge s={x.status} />
           <h3>{details?.task || x.title}</h3>
           <p>{x.summary}</p>
+          {x.routing_reason && (
+            <p>
+              {t("Маршрут", "Routing")} · {x.category} → {x.owner} ·{" "}
+              {x.routing_reason} · {t("Профиль", "Profile")} v
+              {x.profile_version} {x.module} {x.milestone}
+            </p>
+          )}
           <small>
             {x.mode} · {x.owner} · {x.kind} · {duration(x.execution_time)} ·{" "}
             {x.reason}

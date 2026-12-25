@@ -676,7 +676,16 @@ function App() {
                   </small>
                 </div>
               )}
-              {list.length ? <Projects {...p} list={list} /> : <Empty t={t} />}
+              {list.length ? (
+                <Projects
+                  {...p}
+                  list={list}
+                  csrf={session?.csrf || ""}
+                  refresh={refresh}
+                />
+              ) : (
+                <Empty t={t} />
+              )}
             </>
           )}
           {page === 2 && <Agents {...p} />}

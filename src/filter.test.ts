@@ -6,6 +6,9 @@ const input = {
     {
       id: "a",
       name: "Репозиторий",
+      project_type: "custom_game_engine",
+      group: "simulation",
+      technology_stack: ["C++"],
       root: "~/dev/Sample",
       milestones: ["Проверка"],
     },
@@ -18,6 +21,8 @@ const input = {
       status: "RUNNING",
       owner: "codex",
       title: "Отчёт",
+      module: "physics",
+      category: "optimization",
       changed: ["src/foo.ts"],
     },
   ],
@@ -51,4 +56,13 @@ test("task title, file, event and clearing", () => {
   );
   assert.equal(filter("no-match").events.length, 0);
   assert.equal(filter(" ").list.length, 2);
+});
+test("template, component group, stack, module and task category stay project scoped", () => {
+  const q = "custom_game_engine simulation c++ physics optimization";
+  assert.deepEqual(
+    filter(q).tasks.map((t) => t.task_id),
+    ["x"],
+  );
+  assert.deepEqual(filter(q, "b").tasks, []);
+  assert.equal(filter("simulation", "b").list.length, 0);
 });

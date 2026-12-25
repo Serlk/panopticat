@@ -33,6 +33,14 @@ try {
   await p.keyboard.press("Escape");
   for (let i = 1; i < 10; i++) {
     await p.locator("nav button").nth(i).click();
+    if (i === 1) {
+      await p.getByText("Профиль", { exact: true }).first().click();
+      const dlg = p.locator("dialog.profile-drawer");
+      await dlg.getByText("Настройки и источники").click();
+      await dlg.locator(".profile-effective").waitFor();
+      assert.equal(await dlg.getByText("Сохранить профиль").count(), 0);
+      await dlg.getByLabel("Закрыть профиль").click();
+    }
     if (i === 3) {
       await p.locator(".react-flow__node").first().waitFor();
       const expected = v.projects.filter((x) => !x.archived).length;

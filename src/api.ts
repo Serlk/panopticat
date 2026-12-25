@@ -12,6 +12,14 @@ export type EventRow = {
   sanitized_payload: Record<string, string | number>;
 };
 export type Project = {
+  project_type?: string;
+  profile_version?: number;
+  group?: string | null;
+  component?: string | null;
+  technology_stack?: string[];
+  priority?: number;
+  last_activity?: number;
+  kimi_enabled?: boolean;
   id: string;
   name: string;
   description: string;

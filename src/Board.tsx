@@ -27,6 +27,7 @@ const fields = (x?: Task) => ({
   title: x?.title || "",
   criteria: x?.criteria || "",
   priority: x?.priority || 0,
+  milestone: x?.milestone || null,
   owner: x?.owner || "unassigned",
   status: x?.status || "CREATED",
   parent_id: x?.planning_parent || x?.parent_id || null,
@@ -47,6 +48,7 @@ export function Board(p: Props & { project: string }) {
           x.status === "QUEUED" &&
           (data.controls.paused ||
             projects.get(x.project)?.archived ||
+            projects.get(x.project)?.stage === "PAUSED" ||
             x.depends_on.some(
               (id) =>
                 !data.tasks.some(
@@ -169,6 +171,7 @@ export function Board(p: Props & { project: string }) {
                       </small>
                     )}
                     <strong>{x.title}</strong>
+                    {x.milestone && <small>◆ {x.milestone}</small>}
                     <span className="row">
                       {editable && <GripVertical size={14} />}
                       <Badge s={x.status} />
@@ -290,7 +293,7 @@ export function Editor(
                     value={id}
                     onChange={(ev) => {
                       project(ev.target.value);
-                      set({ ...draft, owner: "unassigned" });
+                      set({ ...draft, owner: "unassigned", milestone: null });
                     }}
                   >
                     {data.projects
@@ -313,6 +316,22 @@ export function Editor(
                   onChange={(ev) => set({ ...draft, title: ev.target.value })}
                 />
               </label>
+              {!!current?.milestones.length && (
+                <label>
+                  {t("Этап проекта", "Milestone")}
+                  <select
+                    value={draft.milestone || ""}
+                    onChange={(ev) =>
+                      set({ ...draft, milestone: ev.target.value || null })
+                    }
+                  >
+                    <option value="">—</option>
+                    {current.milestones.map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>
                 {t("Критерии приёмки", "Acceptance criteria")}
                 <textarea
@@ -335,7 +354,12 @@ export function Editor(
                       {t("Не назначен", "Unassigned")}
                     </option>
                     <option value="codex">Codex</option>
-                    <option disabled={!current?.allowed} value="kimi">
+                    <option
+                      disabled={
+                        !current?.allowed || current.kimi_enabled === false
+                      }
+                      value="kimi"
+                    >
                       Kimi{!current?.allowed ? " · WATCH" : ""}
                     </option>
                   </select>
@@ -411,6 +435,7 @@ export function Editor(
                       !draft.criteria.trim() ||
                       draft.status !== "READY" ||
                       !current?.allowed ||
+                      current.kimi_enabled === false ||
                       data.breaker.state !== "CLOSED" ||
                       data.controls.paused ||
                       data.controls.pause_kimi ||

@@ -15,6 +15,27 @@ try {
   const search = p.getByLabel("Search", { exact: true });
   await search.fill("  WaTcH ");
   assert.equal(await p.locator(".tiles section").count(), 1);
+  await p.getByText("Профиль", { exact: true }).click();
+  const dialog = p.locator("dialog.profile-drawer");
+  const toml = dialog.getByLabel("Profile TOML");
+  await toml.waitFor();
+  assert.equal(await dialog.getByText("Предложить профиль").isDisabled(), true);
+  await dialog.getByLabel("Шаблон").selectOption("web_application");
+  await dialog.getByLabel("Приоритет").selectOption("3");
+  await dialog.getByText("Проверить изменения").click();
+  await dialog.locator(".profile-diff").waitFor();
+  await dialog.getByText("Настройки и источники").click();
+  await dialog.locator(".profile-effective").waitFor();
+  await dialog.getByText("TOML", { exact: true }).click();
+  await dialog.getByText("Сохранить профиль").click();
+  await dialog.getByText("Профиль сохранён.").waitFor();
+  await dialog.getByText("Контекст проекта").click();
+  await dialog.locator(".profile-modules").waitFor();
+  await dialog.getByText("Версии", { exact: true }).click();
+  await dialog.getByLabel("Закрыть профиль").click();
+  await p.getByText("Приостановить", { exact: true }).click();
+  await p.getByText("Возобновить", { exact: true }).click();
+  await p.getByText("Приостановить", { exact: true }).waitFor();
   await nav(3);
   await p.locator(".react-flow__node").first().waitFor();
   assert.equal(await p.locator(".react-flow__node").count(), 1);
@@ -64,6 +85,32 @@ try {
   await edit.getByText("Сохранить").click();
   await active.waitFor({ state: "detached" });
   assert.equal(await p.locator("[data-lane=COMPLETED] button").count(), 2);
+  await p.setViewportSize({ width: 1440, height: 950 });
+  await nav(1);
+  await search.fill("WaTcH");
+  await p.getByText("Профиль", { exact: true }).click();
+  await toml.waitFor();
+  const current = await toml.inputValue();
+  const milestone = 'milestones = ["Ship"]';
+  await toml.fill(
+    /^milestones\s*=/m.test(current)
+      ? current.replace(/^milestones\s*=.*$/m, milestone)
+      : milestone + "\n" + current,
+  );
+  await dialog.getByText("Проверить изменения").click();
+  await dialog.locator(".profile-diff").waitFor();
+  await dialog.getByText("Сохранить профиль").click();
+  await dialog.getByText("Профиль сохранён.").waitFor();
+  await dialog.getByLabel("Закрыть профиль").click();
+  await nav(4);
+  await card.click();
+  await edit.getByLabel("Этап проекта").selectOption("Ship");
+  await edit.getByText("Сохранить").click();
+  await edit.waitFor({ state: "detached" });
+  await nav(3);
+  await nodes.filter({ hasText: "Ship (1)" }).waitFor();
+  assert.equal(await p.locator(".react-flow__edge").count(), 4);
+  await search.clear();
   await nav(7);
   await p.getByText("Внести остаток").click();
   await p.locator('input[name="week"]').fill("37");
