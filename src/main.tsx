@@ -309,6 +309,15 @@ function App() {
             ),
         )),
   ).length;
+  const lastCodex = new Map<string, EventRow>();
+  for (const ev of events)
+    if (ev.source === "codex" && ev.session_id && !lastCodex.has(ev.agent_id))
+      lastCodex.set(ev.agent_id, ev);
+  const activeCodex = [...lastCodex.values()].filter(
+    (ev) =>
+      now - ev.timestamp < 120 &&
+      ["TOOL_STARTED", "TURN_STARTED"].includes(ev.event_type),
+  ).length;
   const stats = [
     {
       label: t("Проекты", "Projects"),
@@ -580,6 +589,8 @@ function App() {
                       </div>
                     ))}
                     <small>
+                      {activeCodex + count("RUNNING")}{" "}
+                      {t("активных агентов", "active agents")} ·{" "}
                       {d.units.length} {t("песочниц", "sandboxes")} ·{" "}
                       {count("RUNNING")} / {c.parallel || d.max}{" "}
                       {t("воркеров", "workers")}
@@ -662,8 +673,9 @@ function App() {
                 <section className="card pad">
                   <h3>{t("Выполнение", "Execution")}</h3>
                   <p>
-                    {d.calls} MCP · {tasks.length} {t("задач", "tasks")} ·{" "}
-                    {duration(usage)}
+                    {d.calls} MCP · {d.request_events.TASK_STARTED || 0}{" "}
+                    {t("запусков Kimi", "Kimi runs")} · {tasks.length}{" "}
+                    {t("задач", "tasks")} · {duration(usage)}
                   </p>
                   <small>
                     {tasks.filter((x) => x.owner === "codex").length} fallback ·{" "}

@@ -50,7 +50,8 @@ export type Data = {
   ram: number;
   mem_total: number;
   calls: number;
-  units: { task: string; started: number }[];
+  units: { task: string; started: number; cpu?: number; ram?: number }[];
+  request_events: Record<string, number>;
 };
 export type Session = { role: string; code: string; csrf: string };
 export type Control = (

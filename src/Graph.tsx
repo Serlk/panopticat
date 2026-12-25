@@ -156,12 +156,13 @@ export default function Graph({
       })
       .then((g) => {
         if (!valid) return;
-        setNodes(
-          g.children!.map((c) => ({
+        setNodes((old) => {
+          const byId = new Map(old.map((n) => [n.id, n.position]));
+          return g.children!.map((c) => ({
             ...ns.get(c.id)!,
-            position: { x: c.x!, y: c.y! },
-          })),
-        );
+            position: byId.get(c.id) || { x: c.x!, y: c.y! },
+          }));
+        });
         setEdges(es);
       });
     return () => {

@@ -206,7 +206,7 @@ export function Trend({ events, t }: Props) {
     </section>
   );
 }
-export function Agents({ tasks, events, select, t }: Props) {
+export function Agents({ tasks, events, select, t, data }: Props) {
   const codex = [
     ...new Set(
       events.filter((e) => e.source === "codex").map((e) => e.agent_id),
@@ -235,7 +235,14 @@ export function Agents({ tasks, events, select, t }: Props) {
       })}
       {tasks.map((x) => {
         const es = events.filter((e) => e.task_id === x.task_id);
-        const start = x.history.find((h) => h[1] === "RUNNING")?.[0];
+        const start = x.history.findLast((h) => h[1] === "RUNNING")?.[0];
+        const units = data.units.filter((u) => u.task === x.task_id);
+        const cpu = units
+          .filter((u) => typeof u.cpu === "number")
+          .map((u) => u.cpu as number);
+        const ram = units
+          .filter((u) => typeof u.ram === "number")
+          .map((u) => u.ram as number);
         return (
           <section
             className="card pad pointer"
@@ -271,7 +278,16 @@ export function Agents({ tasks, events, select, t }: Props) {
               {t("файлов", "files")} · {x.tests.length}{" "}
               {t("проверок", "checks")}
             </small>
-            <small>CPU / RAM · UNKNOWN</small>
+            <small>
+              CPU ·{" "}
+              {cpu.length
+                ? cpu.reduce((a, b) => a + b).toFixed(1) + "%"
+                : "UNKNOWN"}{" "}
+              / RAM ·{" "}
+              {ram.length
+                ? Math.round(ram.reduce((a, b) => a + b) / 1048576) + " MiB"
+                : "UNKNOWN"}
+            </small>
           </section>
         );
       })}
@@ -279,7 +295,7 @@ export function Agents({ tasks, events, select, t }: Props) {
     </div>
   );
 }
-export function Board({ tasks, select, t }: Props) {
+export function Board({ tasks, select, t, data }: Props) {
   const cols = [
     ["Backlog", "CREATED"],
     ["Ready", "QUEUED"],
@@ -299,7 +315,7 @@ export function Board({ tasks, select, t }: Props) {
             x.status === "QUEUED" &&
               x.depends_on.some(
                 (id) =>
-                  !tasks.some(
+                  !data.tasks.some(
                     (y) =>
                       y.task_id === id &&
                       ["APPLIED", "COMPLETED"].includes(y.status),
