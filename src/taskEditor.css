@@ -1,0 +1,274 @@
+.task-board {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: 8px;
+}
+
+.task-board-toolbar {
+  min-height: 34px;
+}
+
+.task-board-toolbar button,
+.task-form-tabs button {
+  padding: 5px 10px;
+  min-height: 32px;
+}
+
+.task-board-toolbar button[aria-pressed="true"],
+.task-form-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.task-board .task-board-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  gap: 8px;
+  overscroll-behavior: contain;
+}
+
+.task-board-populated {
+  display: grid;
+  grid-template-columns: repeat(var(--lane-count), minmax(155px, 1fr));
+  flex: 1;
+  gap: 8px;
+}
+
+.task-board .task-lane {
+  --stage: var(--muted);
+  padding: 6px;
+  border-radius: 8px;
+}
+
+.task-board .task-lane[data-lane="READY"],
+.task-board .task-lane[data-lane="IN_PROGRESS"] {
+  --stage: var(--blue);
+}
+
+.task-board .task-lane[data-lane="BLOCKED"],
+.task-board .task-lane[data-lane="CHANGES_REQUESTED"] {
+  --stage: var(--gold);
+}
+
+.task-board .task-lane[data-lane="APPROVED"],
+.task-board .task-lane[data-lane="COMPLETED"] {
+  --stage: var(--accent);
+}
+
+.task-board .task-lane[data-lane="FAILED"] {
+  --stage: var(--red);
+}
+
+.task-board .task-lane[data-lane="REVIEW_PENDING"] {
+  --stage: #ac9be8;
+}
+
+.task-board .task-lane header {
+  top: -6px;
+  gap: 6px;
+  padding: 6px;
+  font-size: 13px;
+}
+
+.task-board .task-lane header b::before {
+  content: "";
+  display: inline-block;
+  background: var(--stage);
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 100%;
+  vertical-align: 1px;
+}
+
+.task-board .task-lane > button {
+  gap: 4px;
+  padding: 8px;
+  border-radius: 7px;
+  margin-top: 6px;
+}
+
+.task-board .task-lane > button > .row:empty {
+  display: none;
+}
+
+.task-board .task-card-origin,
+.task-board .task-card-blocked {
+  font-size: 11px;
+}
+
+.task-board .task-card-blocked {
+  color: var(--gold);
+  font-weight: 550;
+}
+
+.task-board .task-board-empty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.task-board .task-board-empty .task-lane {
+  padding: 0;
+  overflow: hidden;
+}
+
+.task-board .task-board-empty .task-lane header {
+  position: static;
+  min-width: 88px;
+  padding: 6px;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.task-board .task-board-empty-message {
+  padding: 12px;
+}
+
+.task-board-status {
+  color: var(--muted);
+  padding: 5px 10px;
+  border-left: 2px solid var(--line);
+}
+
+.task-board .task-lane-placeholder {
+  align-items: center;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  display: grid;
+  font-size: 11px;
+  margin-top: 6px;
+  min-height: 64px;
+  padding: 8px;
+  text-align: center;
+}
+
+.task-board .task-lane.target .task-lane-placeholder,
+.task-board .task-lane.drop .task-lane-placeholder {
+  border-color: var(--accent);
+}
+
+.task-board-list .task-lane-placeholder {
+  min-height: 36px;
+}
+
+.task-board-list .task-board-populated {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.task-board-list .task-lane > button {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.task-form-tabs {
+  margin-bottom: 12px;
+}
+
+.task-clear-draft {
+  margin-left: auto;
+}
+
+.task-editor-body .editor,
+.task-editor-body .center-form {
+  margin-top: 10px;
+}
+
+.task-editor-drawer .task-editor-body {
+  padding-top: 12px;
+}
+
+.task-editor-body .task-plan-button {
+  align-self: start;
+  justify-self: start;
+}
+
+.task-editor-body .center-form fieldset > .center-form-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+}
+
+@media (max-width: 800px) {
+  .task-board-populated {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .task-board-toolbar .task-board-layout {
+    display: none;
+  }
+
+  .task-board .task-lane > button {
+    padding: 7px 8px;
+  }
+}
+
+.task-card-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+@media (min-width: 500px) {
+  .task-board-list .task-lane > button {
+    grid-template-columns: minmax(110px, 0.75fr) minmax(0, 2fr) auto;
+    align-items: center;
+    column-gap: 9px;
+  }
+
+  .task-board-list .task-card-project {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .task-board-list .task-card-title {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .task-board-list .task-card-state {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .task-board-list .task-card-blocked {
+    grid-column: 2 / -1;
+  }
+}
+
+@media (min-width: 500px) and (max-width: 800px) {
+  .task-board .task-lane > button {
+    grid-template-columns: minmax(95px, 0.75fr) minmax(0, 2fr) auto;
+    align-items: center;
+    column-gap: 8px;
+  }
+
+  .task-board .task-card-project {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .task-board .task-card-title {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .task-board .task-card-state {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .task-board .task-card-blocked {
+    grid-column: 2 / -1;
+  }
+}

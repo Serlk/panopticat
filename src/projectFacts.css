@@ -1,0 +1,32 @@
+.project-facts {
+  border-top: 1px solid var(--line);
+  color: var(--fg);
+  display: grid;
+  font-size: 12px;
+  gap: 7px 12px;
+  grid-template-columns: minmax(78px, max-content) minmax(0, 1fr);
+  margin: 14px 0 4px;
+  padding-top: 12px;
+}
+
+.project-facts dt {
+  color: var(--muted);
+}
+
+.project-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.project-facts .project-fact-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.project-fact-values > :is(span, code) {
+  background: var(--raised);
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 1px 5px;
+}

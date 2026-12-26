@@ -1,4 +1,6 @@
-import { useEffect, useState, useMemo } from "react";
+import { taskStageLabel } from "./TaskActions";
+import { GraphPinch } from "./GraphPinch";
+import { useRef, useEffect, useState, useMemo } from "react";
 import {
   ReactFlow,
   Background,
@@ -13,8 +15,11 @@ import {
 import "@xyflow/react/dist/style.css";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { criticalPath } from "./path.ts";
+import { dependencySatisfied } from "./dependencies";
+import { providerRoute } from "./segments";
 import type { Task } from "./types";
 import { color, type T, type Project } from "./api";
+const viewports = new Map<string, { x: number; y: number; zoom: number }>();
 const elk = new ELK();
 type TaskX = Task & {
   parent_id?: string | null;
@@ -33,16 +38,80 @@ const types = {
   ),
 };
 export default function Graph({
+  extra,
+  viewportKey,
   tasks,
   projects,
+  scope,
   select,
   t,
 }: {
   tasks: TaskX[];
   projects: Project[];
+  extra?: React.ReactNode;
+  viewportKey: string;
+  scope: string;
   select: (id: string) => void;
   t: T;
 }) {
+  const [focus, fullscreen] = useState(false);
+  const flow = useRef<
+    import("@xyflow/react").ReactFlowInstance<Node, Edge> | null
+  >(null);
+  const graph = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = graph.current;
+    if (!root) return;
+    let size = root.clientWidth + ":" + root.clientHeight;
+    let timer: number | undefined;
+    const observer = new ResizeObserver(() => {
+      const now = root.clientWidth + ":" + root.clientHeight;
+      if (now === size) return;
+      size = now;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void flow.current?.fitView();
+      }, 120);
+    });
+    observer.observe(root);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, []);
+  useEffect(() => {
+    if (!focus) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector(".drawer,dialog[open]"))
+        fullscreen(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [focus]);
+  const storage = "pc.graph.pins.v1." + scope;
+  const pins = useRef(new Map<string, { x: number; y: number }>());
+  const topology = useRef("");
+  const [generation, reset] = useState(0);
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storage) || "[]");
+      const entries = raw.filter(
+        ([id]: [string]) => typeof id === "string" && !id.startsWith("m:"),
+      );
+      if (entries.length !== raw.length)
+        localStorage.setItem(storage, JSON.stringify(entries));
+      for (const [key, point] of entries.slice(-500)) {
+        if (
+          typeof key === "string" &&
+          Number.isFinite(point.x) &&
+          Number.isFinite(point.y)
+        )
+          pins.current.set(key, point);
+      }
+    } catch {
+      pins.current.clear();
+    }
+  }, [storage]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]),
     [edges, setEdges] = useState<Edge[]>([]);
   const [detail, setDetail] = useState(false),
@@ -53,16 +122,21 @@ export default function Graph({
       JSON.stringify(
         tasks.map((x) => [
           x.task_id,
+          x.execution_time,
           x.project,
           x.title,
           x.kind,
           x.status,
+          x.phase,
+          x.origin_turn,
           x.owner,
           x.reason,
+          x.depends_on,
           x.parent_id ?? null,
           x.source ?? null,
           x.milestone ?? null,
           x.retry,
+          x.attempts,
           x.reviewed,
           x.artifacts,
           x.iterations,
@@ -78,7 +152,15 @@ export default function Graph({
   );
   useEffect(() => {
     let valid = true;
-    const path = critical ? criticalPath(tasks) : [];
+    const collapsedProjects = new Set(collapsed);
+    const visibleTasks = tasks.filter(
+      (x) => !collapsedProjects.has("p:" + x.project),
+    );
+    const taskById = new Map(visibleTasks.map((task) => [task.task_id, task]));
+    const path = critical
+      ? criticalPath(visibleTasks, { requireDependency: true })
+      : [];
+    const pathOrder = new Map(path.map((id, i) => [id, i]));
     const ns = new Map<string, Node>(),
       es: Edge[] = [];
     const byProj = new Map<string, number>();
@@ -100,7 +182,7 @@ export default function Graph({
     }
     function link(a: string, b: string, label: string, lit = false) {
       es.push({
-        id: a + ">" + b,
+        id: JSON.stringify([a, b, label]),
         source: a,
         target: b,
         label,
@@ -117,7 +199,7 @@ export default function Graph({
         "p:" + p,
         t("ПРОЕКТ", "PROJECT"),
         cut(
-          (collapsed.includes("p:" + p) ? "+ " : "− ") +
+          (collapsedProjects.has("p:" + p) ? "+ " : "− ") +
             (projects.find((q) => q.id === p)?.name ?? p) +
             " (" +
             (byProj.get(p) ?? 0) +
@@ -129,7 +211,7 @@ export default function Graph({
     const msId = (p: string, m: string) => "m:" + p + ":" + m;
     for (const p of projects) {
       shown(p.id);
-      if (collapsed.includes("p:" + p.id)) continue;
+      if (collapsedProjects.has("p:" + p.id)) continue;
       const seen = new Set<string>();
       for (const raw of p.milestones) {
         const m = raw.trim();
@@ -138,7 +220,14 @@ export default function Graph({
         add(
           msId(p.id, m),
           t("ВЕХА", "MILESTONE"),
-          cut(m + " (" + tasks.filter((x) => x.project === p.id && (x.milestone ?? "").trim() === m).length + ")"),
+          cut(
+            m +
+              " (" +
+              tasks.filter(
+                (x) => x.project === p.id && (x.milestone ?? "").trim() === m,
+              ).length +
+              ")",
+          ),
           "gold",
         );
         link("p:" + p.id, msId(p.id, m), t("этап", "milestone"));
@@ -148,22 +237,28 @@ export default function Graph({
       const id = x.task_id,
         p = "p:" + x.project;
       if (!ns.has(p)) shown(x.project);
-      if (collapsed.includes(p)) continue;
+      if (collapsedProjects.has(p)) continue;
       add(
         id,
-        x.kind + "  /  " + x.status,
+        (x.source === "progress" ? t("Чат", "Chat") : x.kind) +
+          "  /  " +
+          (taskStageLabel(x, t) ?? x.status),
         cut(x.title),
-        color(x.status) + (path.includes(id) ? " critical" : ""),
+        color(x.status) + (pathOrder.has(id) ? " critical" : ""),
         id,
       );
       const agent = "a:" + id;
-      if (x.owner && x.owner !== "unassigned") {
+      const route = providerRoute(x);
+      if (
+        x.source !== "progress" &&
+        route.some((provider) => provider !== "unassigned")
+      ) {
         const fallback =
-          x.owner === "codex" && x.source === "worker" && !!x.reason;
+          route.filter((provider) => provider !== "unassigned").length > 1;
         add(
           agent,
           fallback ? "FALLBACK" : "ASSIGNED",
-          x.owner + " · " + id.slice(0, 7),
+          route.join(" → ") + " · " + id.slice(0, 7),
           fallback ? "gold" : "blue",
           id,
         );
@@ -180,7 +275,7 @@ export default function Graph({
         }
       }
     }
-    for (const x of tasks) {
+    for (const x of visibleTasks) {
       const id = x.task_id,
         p = "p:" + x.project;
       if (!ns.has(id)) continue;
@@ -189,13 +284,17 @@ export default function Graph({
         : undefined;
       link(ms ? ms.id : p, id, x.retry ? "task" : t("задача", "task"));
       for (const dep of x.depends_on)
-        if (ns.has(dep))
+        if (taskById.has(dep))
           link(
             dep,
             id,
-            x.status === "QUEUED" ? "blocks" : "depends",
-            path.includes(dep) && path.indexOf(id) === path.indexOf(dep) + 1,
+            x.status === "QUEUED" && !dependencySatisfied(taskById.get(dep))
+              ? t("блокирует", "blocks")
+              : t("зависимость", "depends"),
+            pathOrder.has(dep) && pathOrder.get(id) === pathOrder.get(dep)! + 1,
           );
+      if (x.origin_turn && ns.has(x.origin_turn))
+        link(x.origin_turn, id, t("поручение", "delegated"));
       if (x.parent_id && ns.has(x.parent_id))
         link(x.parent_id, id, t("подзадача", "subtask"));
       if (x.retry && ns.has(x.retry)) link(id, x.retry, "retry");
@@ -212,6 +311,17 @@ export default function Graph({
         }
       }
     }
+    const structure = JSON.stringify([
+      [...ns.keys()].sort(),
+      es.map((e) => [e.source, e.target]).sort(),
+    ]);
+    if (topology.current === structure) {
+      setNodes((old) => old.map((n) => ({ ...n, data: ns.get(n.id)!.data })));
+      setEdges(es);
+      return;
+    }
+    const connected = new Set(es.flatMap((e) => [e.source, e.target]));
+    const loose = [...ns.keys()].filter((id) => !connected.has(id)).sort();
     elk
       .layout({
         id: "root",
@@ -221,7 +331,7 @@ export default function Graph({
           "elk.layered.spacing.nodeNodeBetweenLayers": "102",
           "elk.spacing.nodeNode": "32",
         },
-        children: [...ns.keys()].map((id) => ({ id, width: 204, height: 72 })),
+        children: [...connected].map((id) => ({ id, width: 204, height: 72 })),
         edges: es.map((e) => ({
           id: e.id,
           sources: [e.source],
@@ -230,23 +340,50 @@ export default function Graph({
       })
       .then((g) => {
         if (!valid) return;
-        setNodes(
-          g.children!.map((c) => ({
-            ...ns.get(c.id)!,
-            position: { x: c.x!, y: c.y! },
-          })),
+        topology.current = structure;
+        const cols = Math.max(1, Math.ceil(Math.sqrt(loose.length * 0.75)));
+        const positions = new Map(
+          (g.children || []).map((c) => [c.id, { x: c.x!, y: c.y! }]),
         );
+        const bottom = (g.children || []).reduce(
+          (max, c) => Math.max(max, (c.y || 0) + 72),
+          0,
+        );
+        loose.forEach((id, i) =>
+          positions.set(id, {
+            x: 12 + (i % cols) * 236,
+            y: bottom + 40 + Math.floor(i / cols) * 94,
+          }),
+        );
+        const current = [...ns.values()].map((n) => ({
+          ...n,
+          position: pins.current.get(n.id) ?? positions.get(n.id)!,
+        }));
+        setNodes(current);
         setEdges(es);
       });
     return () => {
       valid = false;
     };
-  }, [all, pk, detail, critical, collapsed, t]);
+  }, [all, pk, detail, critical, collapsed, t, generation]);
   return (
-    <section className="card">
-      <div className="row pad">
-        <b>{t("Зависимости", "Dependencies")}</b>
+    <section className={"card graph-stage" + (focus ? " graph-focus" : "")}>
+      <div className="row wrap pad">
+        {extra || <b>{t("Зависимости", "Dependencies")}</b>}
         <div className="spacer" />
+        <button aria-pressed={focus} onClick={() => fullscreen(!focus)}>
+          {focus ? t("Свернуть", "Restore") : t("Развернуть", "Expand")}
+        </button>
+        <button
+          onClick={() => {
+            pins.current.clear();
+            localStorage.removeItem(storage);
+            topology.current = "";
+            reset((n) => n + 1);
+          }}
+        >
+          {t("Сбросить позиции", "Reset positions")}
+        </button>
         <button onClick={() => setDetail(!detail)}>
           {detail ? "−" : "+"} {t("Детали", "Details")}
         </button>
@@ -257,15 +394,40 @@ export default function Graph({
           {t("Критический путь", "Critical path")}
         </button>
       </div>
-      <div className="graph">
+      <div ref={graph} className="graph">
         <ReactFlow
+          onInit={(instance) => {
+            flow.current = instance;
+          }}
           nodes={nodes}
           edges={edges}
           onNodesChange={onNodesChange}
+          onNodeDragStop={(_, n) => {
+            pins.current.delete(n.id);
+            pins.current.set(n.id, n.position);
+            try {
+              localStorage.setItem(
+                storage,
+                JSON.stringify(
+                  [...pins.current]
+                    .filter(([id]) => !id.startsWith("m:"))
+                    .slice(-500),
+                ),
+              );
+            } catch {
+              /* keep session pins */
+            }
+          }}
           nodeTypes={types}
           nodesConnectable={false}
           minZoom={0.12}
-          fitView
+          fitView={!viewports.has(viewportKey)}
+          defaultViewport={viewports.get(viewportKey)}
+          onMoveEnd={(_, v) => {
+            viewports.set(viewportKey, v);
+            if (viewports.size > 50)
+              viewports.delete(viewports.keys().next().value!);
+          }}
           onNodeClick={(_, n) =>
             n.id.startsWith("p:")
               ? collapse((c) =>
@@ -276,6 +438,7 @@ export default function Graph({
                 : undefined
           }
         >
+          <GraphPinch minZoom={0.12} />
           <MiniMap
             pannable
             zoomable

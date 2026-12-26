@@ -1,10 +1,16 @@
+import { strataStatus } from "./strataStatus";
+import { taskIssue } from "./taskIssues";
+import { TaskActions, TaskStage } from "./TaskActions";
 import { ProjectProfile } from "./Profiles";
+import { ResultFiles, type ResultFileList } from "./ResultFiles";
+import { useSnapshot } from "./centerApi";
 import { useEffect, useState } from "react";
 import {
+  Star,
+  PanelsTopLeft,
   ChevronRight,
   Clock3,
   FolderGit2,
-  ShieldCheck,
   X,
   ArrowLeft,
   ArrowRight,
@@ -32,8 +38,16 @@ import {
   type EventRow,
   type Project,
 } from "./api";
-import { segments } from "./segments";
+import { providerRoute, segments } from "./segments";
 import type { Task } from "./types";
+import "./projectFacts.css";
+
+export type Evidence = {
+  status: "ok" | "unavailable";
+  stack: { name: string; markers: string[] }[];
+  components: string[];
+  documents: string[];
+};
 export type Props = {
   tasks: Task[];
   data: Data;
@@ -53,12 +67,22 @@ export function Empty({ t }: { t: T }) {
     </p>
   );
 }
-export function TaskTable({ tasks, t, select, data }: Props) {
+export function TaskTable({
+  tasks,
+  t,
+  select,
+  data,
+  total,
+}: Props & { total?: number }) {
   return (
     <section className="card">
       <header>
         <b>{t("Задачи", "Tasks")}</b>
-        <em>{tasks.length}</em>
+        <em>
+          {total && total > tasks.length
+            ? tasks.length + " / " + total
+            : tasks.length}
+        </em>
       </header>
       <div className="scroll">
         <table>
@@ -78,7 +102,14 @@ export function TaskTable({ tasks, t, select, data }: Props) {
           </thead>
           <tbody>
             {tasks.map((x) => (
-              <tr key={x.task_id} onClick={() => select(x.task_id)}>
+              <tr
+                key={x.task_id}
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") select(x.task_id);
+                }}
+                onClick={() => select(x.task_id)}
+              >
                 <td>
                   <strong className="cut">{x.title}</strong>
                   <small>
@@ -93,7 +124,9 @@ export function TaskTable({ tasks, t, select, data }: Props) {
                   <span
                     className={"dot " + (x.owner === "kimi" ? "blue" : "gold")}
                   />
-                  {x.owner}
+                  {x.owner === "unassigned"
+                    ? t("Без исполнителя", "Unassigned")
+                    : x.owner}
                 </td>
                 <td>
                   <Badge s={x.status} />
@@ -341,9 +374,7 @@ export function Agents({ tasks, events, select, t, data }: Props) {
               </div>
               <p>{x.title}</p>
               <small>
-                {x.project} /{" "}
-                {x.owner === "kimi" ? x.model : "OpenAI · UNKNOWN"} ·{" "}
-                {x.session || "UNKNOWN"}
+                {x.project} / {x.model || "UNKNOWN"} · {x.session || "UNKNOWN"}
               </small>
               <small>
                 {clock(start || 0)} → {clock(x.updated)} ·{" "}
@@ -354,7 +385,9 @@ export function Agents({ tasks, events, select, t, data }: Props) {
                 )}
               </small>
               <p>
-                {es[0]?.event_type || "UNKNOWN"} {es[0]?.sanitized_payload.tool}{" "}
+                {es[0]?.event_type || "UNKNOWN"}{" "}
+                {es[0]?.sanitized_payload.action ||
+                  es[0]?.sanitized_payload.tool}{" "}
                 {x.reason}
               </p>
               <small>
@@ -401,6 +434,7 @@ export function Timeline({ tasks, t, select }: Props) {
       <div className="row wrap legend">
         {[
           "QUEUED",
+          "WAITING_FOR_PROVIDER",
           "RUNNING",
           "REVIEW_PENDING",
           "APPROVED",
@@ -416,16 +450,21 @@ export function Timeline({ tasks, t, select }: Props) {
           onClick={() => select(x.task_id)}
         >
           <b>
-            {x.source === "worker" && x.reason && x.owner === "codex"
-              ? "kimi → "
-              : ""}
-            {x.owner} · {x.task_id.slice(0, 6)}
+            {providerRoute(x).join(" → ")} · {x.task_id.slice(0, 6)}
           </b>
           <div>
             {segments(x, now).map((s, i) => (
               <span
                 key={i}
-                title={s.state + " · " + duration(s.end - s.start)}
+                title={[
+                  s.state,
+                  x.attempts?.findLast(
+                    ({ at, end }) => at <= s.start && (!end || end > s.start),
+                  )?.provider,
+                  duration(s.end - s.start),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
                 className={color(s.state)}
                 style={{
                   left: (100 * (s.start - min)) / (max - min) + "%",
@@ -439,7 +478,294 @@ export function Timeline({ tasks, t, select }: Props) {
     </section>
   );
 }
-export function Projects({
+export function Projects(
+  props: React.ComponentProps<typeof ProjectCards> & {
+    openTab: (id: string) => void;
+  },
+) {
+  const { t, list, openTab, tasks } = props;
+  const [mode, setMode] = useState(
+    localStorage.projectLayout ||
+      (props.data.projects.length > 6 ? "table" : "cards"),
+  );
+  const [expanded, expand] = useState("");
+  const [only, filter] = useState(false);
+  const [favorites, star] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.starredProjects || "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+  const items = list
+    .filter((x) => !only || favorites.has(x.id))
+    .sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
+  const toggle = (id: string) => {
+    const next = new Set(favorites);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    star(next);
+    localStorage.starredProjects = JSON.stringify([...next]);
+  };
+  const groups = new Map<string, Project[]>();
+  for (const item of items) {
+    const key =
+      mode === "groups"
+        ? item.group || item.project_type || t("Без группы", "Ungrouped")
+        : "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(item);
+  }
+  return (
+    <>
+      <div className="row wrap project-modes">
+        {["table", "groups", "cards"].map((id, i) => (
+          <button
+            key={id}
+            aria-pressed={mode === id}
+            onClick={() => {
+              localStorage.projectLayout = id;
+              setMode(id);
+            }}
+          >
+            {
+              [
+                t("Таблица", "Table"),
+                t("Группы", "Groups"),
+                t("Карточки", "Cards"),
+              ][i]
+            }
+          </button>
+        ))}
+        <button aria-pressed={only} onClick={() => filter(!only)}>
+          <Star size={14} />
+          {t("Избранное", "Favorites")}
+        </button>
+        <small>
+          {items.length} / {list.length}
+        </small>
+      </div>
+      {!items.length && (
+        <small>
+          {t("Нет избранных проектов в выборке", "No favorites in selection")}
+        </small>
+      )}
+      {mode === "cards" ? (
+        <ProjectCards
+          {...props}
+          list={items}
+          favorite={favorites}
+          toggle={toggle}
+          openTab={openTab}
+        />
+      ) : (
+        Array.from(groups, ([key, rows]) => (
+          <section className="card project-grid" key={key}>
+            {key && (
+              <header>
+                <b>
+                  {key} · {rows.length}
+                </b>
+              </header>
+            )}
+            {rows.map((x) => {
+              const counts = tasks.filter((y) => y.project === x.id);
+              return (
+                <div key={x.id}>
+                  <div className="project-line">
+                    <button
+                      aria-pressed={favorites.has(x.id)}
+                      aria-label={t("В избранное", "Favorite") + " " + x.name}
+                      onClick={() => toggle(x.id)}
+                    >
+                      <Star size={15} />
+                    </button>
+                    <button
+                      className="project-name"
+                      title={x.root}
+                      aria-expanded={expanded === x.id}
+                      onClick={() => expand(expanded === x.id ? "" : x.id)}
+                    >
+                      <ChevronRight size={14} />
+                      <b>{x.name}</b>
+                    </button>
+                    <small title={[x.stage, ...projectStack(x)].join(" · ")}>
+                      {[x.stage, ...projectStack(x).slice(0, 3)].join(" · ")}
+                    </small>
+                    <small>{x.branch || "—"}</small>
+                    <span>
+                      {counts.filter((y) => y.status === "RUNNING").length}{" "}
+                      {t("в работе", "running")} · {counts.length}{" "}
+                      {t("всего", "total")}
+                    </span>
+                    <button
+                      title={t("Репозитории", "Repositories")}
+                      onClick={() => props.openRepositories?.(x.id)}
+                    >
+                      <GitBranch size={16} />
+                    </button>
+                    <button
+                      title={t("Доска в новой вкладке", "Board in new tab")}
+                      onClick={() => openTab(x.id)}
+                    >
+                      <PanelsTopLeft size={16} />
+                    </button>
+                  </div>
+                  {expanded === x.id && <ProjectCards {...props} list={[x]} />}
+                </div>
+              );
+            })}
+          </section>
+        ))
+      )}
+    </>
+  );
+}
+
+function projectStack(project: Project) {
+  return [
+    ...new Set([
+      ...(project.technology_stack || []),
+      ...(project.evidence?.stack.map((item) => item.name) || []),
+    ]),
+  ];
+}
+
+function cloudProviders(project: Project) {
+  if (!project.allowed || project.archived) return [];
+  return (project.providers ?? ["kimi"]).filter(
+    (id) => id === "codex" || (id === "kimi" && project.kimi_enabled !== false),
+  );
+}
+
+function projectAccess(project: Project, t: T) {
+  const providers = cloudProviders(project).map((provider) =>
+    provider === "codex" ? "Codex" : "Kimi",
+  );
+  const cloud = providers.join(" + ");
+  switch (project.cloud_reason) {
+    case "REGISTERED_DEFAULT":
+      return (
+        t("Облачный допуск по умолчанию", "Default cloud access") +
+        (cloud ? " · " + cloud : "")
+      );
+    case "PROFILE_RESTRICTED":
+      return (
+        t(
+          "Облачный допуск ограничен профилем",
+          "Cloud access restricted by profile",
+        ) + (cloud ? " · " + cloud : "")
+      );
+    case "ARCHIVED":
+      return t("Проект в архиве", "Project is archived");
+    case "DENIED":
+      return t("Облачный доступ отключён", "Cloud access denied");
+    case "UNAVAILABLE":
+      return t(
+        "Требуется доступный Git-корень",
+        "An available Git repository is required",
+      );
+    default:
+      return cloud || t("Нет облачного допуска", "No cloud access");
+  }
+}
+
+function ProjectFacts({ project, t }: { project: Project; t: T }) {
+  const evidence = project.evidence;
+  const inProfile = project.technology_stack ?? [];
+  const markedStack = (evidence?.stack ?? []).filter(
+    (item) => !inProfile.includes(item.name),
+  );
+  const activity = project.last_activity
+    ? new Intl.DateTimeFormat(t("ru-RU", "en-US"), {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(project.last_activity * 1000)
+    : t("Событий пока нет", "No recorded events");
+  return (
+    <dl className="project-facts">
+      {inProfile.length > 0 && (
+        <>
+          <dt>{t("Стек в профиле", "Profile stack")}</dt>
+          <dd>{inProfile.join(" · ")}</dd>
+        </>
+      )}
+      {!project.vehicledemo && (
+        <>
+          <dt>{t("Маркеры стека", "Stack markers")}</dt>
+          <dd className="project-fact-values">
+            {markedStack.length > 0
+              ? markedStack.map(({ name, markers }) => (
+                  <span key={name} title={markers.join(", ")}>
+                    {name}
+                  </span>
+                ))
+              : evidence?.status === "ok"
+                ? t("Дополнительных маркеров нет", "No additional markers")
+                : t("Нет данных", "Unavailable")}
+          </dd>
+          {evidence?.components.length ? (
+            <>
+              <dt>{t("Компоненты", "Components")}</dt>
+              <dd className="project-fact-values">
+                {evidence.components.map((name) => (
+                  <code key={name}>{name}/</code>
+                ))}
+              </dd>
+            </>
+          ) : null}
+          <dt>{t("Документы в корне", "Root documents")}</dt>
+          <dd className="project-fact-values">
+            {evidence?.documents.length
+              ? evidence.documents.map((name) => <code key={name}>{name}</code>)
+              : evidence?.status === "ok"
+                ? t("Известных файлов нет", "No known files")
+                : t("Нет данных", "Unavailable")}
+          </dd>
+        </>
+      )}
+      <dt>{t("Профиль", "Profile")}</dt>
+      <dd>
+        {project.profile_version
+          ? (project.project_type ?? "generic") +
+            " · v" +
+            project.profile_version
+          : t(
+              "Типовой, без настроек проекта",
+              "Template with no project overrides",
+            )}
+        {project.milestones.length > 0 &&
+          " · " + t("Этапы", "Milestones") + " " + project.milestones.length}
+      </dd>
+      <dt>{t("Активность", "Activity")}</dt>
+      <dd>{activity}</dd>
+      <dt>{t("Допуск", "Access")}</dt>
+      <dd>
+        {projectAccess(project, t)}
+        {project.strata_allowed &&
+          " · " + t("Strata читает локально", "Strata local read")}
+      </dd>
+      {project.test_configured !== undefined && (
+        <>
+          <dt>{t("Проверка", "Verification")}</dt>
+          <dd>
+            {project.test_configured
+              ? t("Команда тестов задана", "Test command configured")
+              : t(
+                  "Для интеграции нужна команда тестов",
+                  "Integration requires a test command",
+                )}
+          </dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+function ProjectCards({
+  favorite,
+  toggle,
+  openTab,
   list,
   data,
   csrf,
@@ -449,11 +775,16 @@ export function Projects({
   t,
   tasks,
   openGame,
+  openRepositories,
 }: Props & {
+  favorite?: Set<string>;
+  toggle?: (id: string) => void;
+  openTab?: (id: string) => void;
   list: Project[];
   csrf: string;
   refresh: () => Promise<void>;
   openGame?: () => void;
+  openRepositories?: (pid: string) => void;
 }) {
   return (
     <div className="tiles">
@@ -462,16 +793,37 @@ export function Projects({
         return (
           <section key={p.id} className="card pad">
             <div className="row">
-              <FolderGit2 size={18} />
+              {toggle ? (
+                <button
+                  aria-label={t("В избранное", "Favorite") + " " + p.name}
+                  aria-pressed={favorite?.has(p.id)}
+                  onClick={() => toggle(p.id)}
+                >
+                  <Star size={15} />
+                </button>
+              ) : (
+                <FolderGit2 size={18} />
+              )}
+              {openTab && (
+                <button
+                  title={t("Доска в новой вкладке", "Board in new tab")}
+                  onClick={() => openTab(p.id)}
+                >
+                  <PanelsTopLeft size={16} />
+                </button>
+              )}
               <b>{p.name}</b>
               <span className="spacer" />
+              {p.strata_allowed && <Badge s="STRATA" />}
               <Badge
                 s={
-                  !p.allowed
-                    ? "WATCH"
-                    : p.kimi_enabled === false
-                      ? "CODEX"
-                      : "KIMI"
+                  p.archived
+                    ? "ARCHIVED"
+                    : cloudProviders(p).length
+                      ? "CLOUD"
+                      : p.strata_allowed
+                        ? "LOCAL"
+                        : "WATCH"
                 }
               />
             </div>
@@ -483,30 +835,67 @@ export function Projects({
             <p>
               {p.stage} ·{" "}
               {
-                q.filter((x) => ["APPLIED", "COMPLETED"].includes(x.status))
-                  .length
+                q.filter((x) =>
+                  ["APPLIED", "COMPLETED", "PROPOSAL_ACCEPTED"].includes(
+                    x.status,
+                  ),
+                ).length
               }
               /{q.length} {t("задач выполнено", "tasks completed")}
             </p>
             <small>
-              {!p.allowed
-                ? t("Наблюдение", "Observation only")
-                : p.kimi_enabled === false
-                  ? t("Kimi отключена в профиле", "Kimi disabled in profile")
-                  : p.safe
-                    ? "SAFE"
-                    : t("Kimi разрешена", "Kimi enabled")}{" "}
-              · {q.filter((x) => x.status === "RUNNING").length}{" "}
+              {
+                q.filter((x) =>
+                  ["RUNNING", "IN_PROGRESS", "APPLYING"].includes(x.status),
+                ).length
+              }{" "}
               {t("в работе", "running")}
+              {!!q.some((x) =>
+                ["QUEUED", "WAITING_FOR_PROVIDER"].includes(x.status),
+              ) &&
+                " · " +
+                  q.filter((x) =>
+                    ["QUEUED", "WAITING_FOR_PROVIDER"].includes(x.status),
+                  ).length +
+                  " " +
+                  t("ждут запуска", "waiting to start")}
+              {p.safe && " · SAFE"}
             </small>
-            {p.id === "locomote" && p.map_status === "invalid" && (
+            {p.strata_reason && (
+              <small>
+                {p.strata_reason === "ARCHIVED"
+                  ? t("Strata · архив", "Strata · archived")
+                  : p.strata_reason === "INCOMPLETE_GIT"
+                    ? t(
+                        "Strata · неполный Git-каталог, проверьте HEAD и objects",
+                        "Strata · incomplete Git directory, check HEAD and objects",
+                      )
+                    : p.strata_reason === "HEAD_UNAVAILABLE"
+                      ? t(
+                          "Strata · ревизия HEAD недоступна, проверьте наличие коммита",
+                          "Strata · HEAD unavailable, check for a commit",
+                        )
+                      : t(
+                          "Strata · проверьте допуск, профиль и Git-корень",
+                          "Strata · check grant, profile and Git root",
+                        )}
+              </small>
+            )}
+            {p.id === "vehicledemo" && p.map_status === "invalid" && (
               <small role="alert">
                 {t("Недоступна привязка карты", "Map binding unavailable")}
               </small>
             )}
-            {p.id === "locomote" && p.locomote && openGame && (
+            {p.id === "vehicledemo" && p.vehicledemo && openGame && (
               <button onClick={openGame}>
-                {t("Представления LOCOMOTE", "LOCOMOTE views")}
+                {t("Представления VEHICLEDEMO", "VEHICLEDEMO views")}
+              </button>
+            )}
+            <ProjectFacts project={p} t={t} />
+            {openRepositories && (
+              <button type="button" onClick={() => openRepositories(p.id)}>
+                <GitBranch size={15} />
+                {t("Репозитории", "Repositories")}
               </button>
             )}
             <ProjectProfile
@@ -573,26 +962,58 @@ export function Detail({
   t,
   manage,
   control,
+  csrf,
+  refresh,
 }: {
   item: Task;
   close: () => void;
   t: T;
   manage: boolean;
   control: Control;
+  csrf: string;
+  refresh: () => Promise<unknown>;
 }) {
-  const [details, set] = useState<any>(),
-    [offset, page] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    api("review/" + x.task_id + "?offset=" + offset)
-      .then((v) => alive && set(v))
-      .catch(() => alive && set(null));
-    return () => {
-      alive = false;
-    };
-  }, [x.task_id, offset, x.updated]);
+  const [offset, page] = useState(0);
+  const { data: details } = useSnapshot<{
+    task: string;
+    criteria: string[];
+    history: [number, string, string][];
+    claims: Record<string, unknown>;
+    diff: string;
+    next: number | null;
+    tests: { at: number; exit: number; revision: string }[];
+    workspace: string;
+    files: ResultFileList;
+    inspections?: {
+      at: number;
+      end?: number | null;
+      provider: string;
+      selected: string[];
+      skills_read: string[];
+      prompt_skills: string[];
+      files_read: string[];
+      static_read: boolean;
+    }[];
+  }>(
+    "review/" +
+      x.task_id +
+      "?" +
+      new URLSearchParams({
+        offset: String(offset),
+        revision: x.result_revision || "",
+      }),
+    x.updated,
+  );
+  const planPending =
+    x.phase === "plan" && x.status === "REVIEW_PENDING" && !!x.plan;
+  const proposalOnly = Boolean(
+    x.partial_snapshot ||
+    x.omitted_links ||
+    x.omitted_sensitive ||
+    x.test_configured === false,
+  );
   return (
-    <div className="shade" onClick={close}>
+    <div className="shade worker-inspector" onClick={close}>
       <aside className="drawer" onClick={(ev) => ev.stopPropagation()}>
         <header>
           <FileCode2 size={18} />
@@ -605,10 +1026,125 @@ export function Detail({
           </button>
         </header>
         <div className="pad">
-          <Badge s={x.status} />
+          <TaskStage task={x} t={t} />
           <h3>{details?.task || x.title}</h3>
-          <p>{x.summary}</p>
-          {x.routing_reason && (
+          {!planPending && x.summary && <p>{x.summary}</p>}
+          {details?.files && x.result_revision && (
+            <ResultFiles
+              key={x.project + "/" + x.task_id + "/" + x.result_revision}
+              files={details.files}
+              task={x.task_id}
+              project={x.project}
+              revision={x.result_revision}
+              manage={manage}
+              t={t}
+            />
+          )}
+          <TaskActions
+            key={x.task_id}
+            task={{
+              id: x.task_id,
+              phase: x.phase,
+              status: x.status,
+              updated: x.updated,
+              revision: x.result_revision,
+              plan: x.plan,
+              project: x.project,
+              operator_ack: x.operator_ack,
+              reviewed: x.reviewed,
+              tested: x.tested,
+              testConfigured: x.test_configured,
+              proposalOnly,
+              advisory: x.advisory,
+            }}
+            csrf={csrf}
+            manage={manage}
+            refresh={refresh}
+            t={t}
+          />
+          {details?.inspections?.map((row) => (
+            <details key={row.at} className="inspection-evidence">
+              <summary>
+                {row.provider} ·{" "}
+                {row.static_read
+                  ? t("Статический анализ", "Static analysis")
+                  : t("Навыки", "Skills")}{" "}
+                · {clock(row.at)}
+              </summary>
+              <small>
+                {t("Выбраны", "Selected")} · {row.selected.join(", ") || "—"}
+              </small>
+              {row.static_read ? (
+                <>
+                  <small>
+                    {t("Получены через read_skill", "Fetched via read_skill")} ·{" "}
+                    {row.skills_read.join(", ") || "—"}
+                  </small>
+                  <small>
+                    {t("Файлы выданы полностью", "Complete files served")} ·{" "}
+                    {row.files_read.join(", ") || "—"}
+                  </small>
+                </>
+              ) : (
+                <small>
+                  {t("Включены в запрос", "Included in prompt")} ·{" "}
+                  {row.prompt_skills.join(", ") || "—"}
+                </small>
+              )}
+              <small>
+                {t("Ревизия", "Revision")} · {x.base_revision}
+              </small>
+              <small>
+                {t(
+                  "Передача материала не подтверждает его применение.",
+                  "Delivery does not establish use.",
+                )}
+              </small>
+            </details>
+          ))}
+          {x.origin_turn && (
+            <small>
+              {t("Поручение из чата Codex", "Codex chat assignment")} ·{" "}
+              {x.origin_turn}
+            </small>
+          )}
+          {x.folder_scope && (
+            <p>
+              {t("Изолированная копия", "Isolated copy")} ·{" "}
+              <code>{x.folder_scope.join(", ")}</code>
+            </p>
+          )}
+          {x.partial_snapshot && !(x.omitted_links || x.omitted_sensitive) && (
+            <p>
+              {t(
+                "Неполный снимок. Интеграция отключена.",
+                "Partial snapshot. Integration disabled.",
+              )}
+            </p>
+          )}
+          {!!(x.omitted_links || x.omitted_sensitive) && (
+            <p role="note">
+              {t(
+                "Неполный снимок. Пропущено ссылок",
+                "Partial snapshot. Skipped links",
+              )}{" "}
+              · {x.omitted_links || 0}
+              {" · "}
+              {t(
+                "файлов с признаками секретов",
+                "files flagged as sensitive",
+              )}{" "}
+              · {x.omitted_sensitive || 0}.{" "}
+              {t(
+                "Для одобрения и интеграции нужна новая задача с полным снимком.",
+                "Approval and integration require a fresh task with a complete snapshot.",
+              )}
+            </p>
+          )}
+          {x.strata_route && x.strata_route !== "TASK_UNSUITABLE" && (
+            <p>Strata · {strataStatus(x.strata_route, t)}</p>
+          )}
+          {x.routing_reason && x.status !== "FAILED" && (
             <p>
               {t("Маршрут", "Routing")} · {x.category} → {x.owner} ·{" "}
               {x.routing_reason} · {t("Профиль", "Profile")} v
@@ -617,11 +1153,13 @@ export function Detail({
           )}
           <small>
             {x.mode} · {x.owner} · {x.kind} · {duration(x.execution_time)} ·{" "}
-            {x.reason}
+            {taskIssue(x.reason, t)}
           </small>
           {manage && (
             <div className="row wrap tools">
-              {["QUEUED", "RUNNING"].includes(x.status) && (
+              {["QUEUED", "RUNNING", "WAITING_FOR_PROVIDER"].includes(
+                x.status,
+              ) && (
                 <button
                   onClick={() =>
                     confirm(t("Отменить задачу?", "Cancel task?")) &&
@@ -655,60 +1193,55 @@ export function Detail({
               {details.criteria.map((s: string, i: number) => (
                 <p key={i}>• {s}</p>
               ))}
-              <h4>
-                {t("Результат проверки", "Review gate")} · {x.iterations}
-              </h4>
-              {Object.entries({
-                Base: x.base_revision,
-                Result: x.result_revision,
-                Reviewed: x.reviewed,
-                Approved: x.approval,
-                Commit: x.commit,
-                Workspace: details.workspace,
-              }).map(([k, v]) => (
-                <small key={k}>
-                  {k} · {String(v || "—")}
-                </small>
-              ))}
-              <p>
-                <ShieldCheck size={16} />{" "}
-                {t(
-                  "Одобрение и интеграция доступны только в Codex. Подтверждение SAFE выполняется в терминале.",
-                  "Approval and integration require Codex. Confirm SAFE in your terminal.",
-                )}
-              </p>
-              <h4>
-                Git diff · {x.artifacts} {t("артефактов", "artifacts")}
-              </h4>
-              {Object.entries(details.files as Record<string, string[]>).map(
-                ([k, v]) =>
-                  v.length ? (
+              {x.phase === "task" && (
+                <>
+                  <h4>
+                    {t("Результат проверки", "Review gate")} · {x.iterations}
+                  </h4>
+                  {Object.entries({
+                    Base: x.base_revision,
+                    Result: x.result_revision,
+                    Reviewed: x.reviewed,
+                    Approved: x.approval,
+                    Commit: x.commit,
+                    Workspace: details.workspace,
+                  }).map(([k, v]) => (
                     <small key={k}>
-                      {k} · {v.join(", ")}
+                      {k} · {String(v || "—")}
                     </small>
-                  ) : null,
+                  ))}
+                  <h4>
+                    Git diff · {x.artifacts} {t("артефактов", "artifacts")}
+                  </h4>
+                  <pre>{details.diff || "—"}</pre>
+                  <div className="row">
+                    <button
+                      disabled={!offset}
+                      onClick={() => page(offset - 1000)}
+                    >
+                      <ArrowLeft size={14} />
+                    </button>
+                    <button
+                      disabled={details.next === null}
+                      onClick={() => page(details.next ?? offset)}
+                    >
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
+                  <h4>{t("Независимые проверки", "Independent checks")}</h4>
+                  {details.tests.map((v, i) => (
+                    <p key={i}>
+                      {clock(v.at)} · exit {v.exit} · {v.revision.slice(0, 12)}
+                    </p>
+                  ))}
+                </>
               )}
-              <pre>{details.diff || "—"}</pre>
-              <div className="row">
-                <button disabled={!offset} onClick={() => page(offset - 1000)}>
-                  <ArrowLeft size={14} />
-                </button>
-                <button
-                  disabled={details.next === null}
-                  onClick={() => page(details.next)}
-                >
-                  <ArrowRight size={14} />
-                </button>
-              </div>
-              <h4>{t("Независимые проверки", "Independent checks")}</h4>
-              {details.tests.map((v: any, i: number) => (
-                <p key={i}>
-                  {clock(v.at)} · exit {v.exit} · {v.revision.slice(0, 12)}
-                </p>
-              ))}
               <details>
                 <summary>
-                  {t("Отчёт Kimi · не проверен", "Kimi report · unverified")}
+                  {t(
+                    "Отчёт исполнителя · заявления не проверены",
+                    "Worker report · unverified claims",
+                  )}
                 </summary>
                 {Object.entries(details.claims).map(([k, v]) => (
                   <p key={k}>
@@ -720,7 +1253,8 @@ export function Detail({
               {details.history.map(
                 ([at, state, note]: [number, string, string], i: number) => (
                   <p key={i}>
-                    {clock(at)} · {state} {note}
+                    {clock(at)} · {state}{" "}
+                    {state === "FAILED" ? taskIssue(note, t) : note}
                   </p>
                 ),
               )}

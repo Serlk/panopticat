@@ -464,8 +464,8 @@ export default function ModelPreview({
         height={1}
         tabIndex={status === "ready" ? 0 : -1}
         aria-label={t(
-          "Модель МАЗ-537. Стрелки вращают, плюс и минус приближают и отдаляют.",
-          "MAZ-537 model. Arrow keys orbit, plus and minus zoom.",
+          "Модель грузовика. Стрелки вращают, плюс и минус приближают и отдаляют.",
+          "Truck model. Arrow keys orbit, plus and minus zoom.",
         )}
         style={{
           display:

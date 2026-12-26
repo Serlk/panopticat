@@ -1,0 +1,57 @@
+.supervisor {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto 12px;
+  overflow-wrap: anywhere;
+}
+.supervisor svg,
+.supervisor .super-state,
+.supervisor [aria-pressed="true"] {
+  color: var(--accent);
+}
+.supervisor .super-state {
+  font-size: 13px;
+}
+.supervisor p {
+  color: var(--muted);
+  max-width: 96ch;
+  line-height: 1.55;
+  margin: 0.6em 0;
+}
+.supervisor summary {
+  cursor: pointer;
+  padding: 9px 0;
+  font-weight: 550;
+}
+.supervisor details,
+.super-line {
+  border-top: 1px solid var(--line);
+}
+.supervisor details:first-of-type {
+  margin-top: 10px;
+}
+.supervisor details[open] {
+  padding-bottom: 10px;
+}
+.super-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 0;
+}
+.super-line button {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.super-line small:last-child {
+  flex-basis: 100%;
+}
+.supervisor [aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.supervisor table {
+  width: 100%;
+}

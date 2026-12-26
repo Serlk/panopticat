@@ -1,3 +1,4 @@
+import { assertPinch } from "./check-pinch.mjs";
 import { chromium } from "playwright";
 import { strict as assert } from "node:assert";
 const port = Number(process.argv[2]);
@@ -8,9 +9,21 @@ try {
   p.setDefaultTimeout(7500);
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.name));
+  let streams = 0;
+  p.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/events") streams++;
+  });
   await p.goto("http://127.0.0.1:" + port);
   console.log((await p.locator("pre").innerText()).split(" ").at(-1));
-  const nav = (i) => p.locator("nav button").nth(i).click();
+  async function nav(i) {
+    const parent = i === 4 ? 3 : [2, 5].includes(i) ? 8 : i;
+    const button = p.locator(`nav button[data-page="${parent}"]`);
+    if (![0, 1, 3, 8].includes(parent) && !(await button.count()))
+      await p.locator(".advanced-toggle").click();
+    await button.click();
+    if (parent !== i)
+      await p.locator(`.view-switch [data-view="${i}"]`).first().click();
+  }
   const search = p.getByLabel("Search", { exact: true });
   const projects = p.getByRole("combobox", { name: "Project", exact: true });
   const list = p.getByRole("listbox");
@@ -27,6 +40,144 @@ try {
     assert.equal(await options.count(), 3);
     await projects.press("Escape");
   }
+  await projects.waitFor();
+  await p
+    .locator(".activity-overview")
+    .getByText("Нет отмеченных задач")
+    .waitFor();
+  await p
+    .locator(".activity-overview")
+    .getByTitle("Состояние последнего хода чата")
+    .click();
+  await p.getByText(/Переписка остаётся/).waitFor();
+  await p.keyboard.press("Escape");
+  assert.equal(await p.locator("nav button[data-page]").count(), 4);
+  assert.equal(await p.locator("nav .attention-nav").count(), 1);
+  await nav(13);
+  const supervisor = p.locator(".supervisor");
+  await supervisor.getByText("Фоновый контроль").waitFor();
+  await supervisor.getByText(/Правила и история проверок/).click();
+  await supervisor.getByText(/Каждые 20 с/).waitFor();
+  await supervisor.getByText(/Адаптивное распределение/).click();
+  await supervisor.getByText(/сравниваем последние 10 оценок/).waitFor();
+  await nav(7);
+  await p.locator(".model-usage").getByText("Codex · чат").waitFor();
+  await p
+    .locator(".model-usage")
+    .getByText(/1\s?240/)
+    .waitFor();
+  // Tab switches must reuse the original event stream.
+  await nav(1);
+  const demo = p.locator(".tiles section").filter({ hasText: "repo" }).first();
+  await demo.getByRole("button", { name: "Профиль", exact: true }).click();
+  const files = p.locator(".project-files");
+  await files.locator("summary").click();
+  await files.getByLabel("Поиск по пути").fill("app.py");
+  await files.getByText("Найти", { exact: true }).click();
+  await files.getByText("app.py", { exact: true }).click();
+  await files.getByText(/def add/).waitFor();
+  await p.getByLabel("Закрыть профиль").click();
+  await p.getByText("Таблица", { exact: true }).click();
+  const watch = p.locator(".project-line").filter({ hasText: "watch" });
+  await watch.getByLabel("В избранное watch").click();
+  await p.getByText("Избранное", { exact: true }).click();
+  assert.equal(await p.locator(".project-line").count(), 1);
+  await watch.getByTitle("Доска в новой вкладке").click();
+  const tabs = p.locator(".workspace-tabs [role=tab]");
+  assert.equal(await tabs.count(), 2);
+  assert.equal(await projects.inputValue(), "watch");
+  assert.equal(
+    await p.locator('nav [data-page="4"], nav [data-page="5"]').count(),
+    0,
+  );
+  const allStages = p.getByRole("button", { name: "Все стадии", exact: true });
+  const boardColumns = p.locator(".task-board-populated > [data-lane]");
+  assert.equal(await allStages.getAttribute("aria-pressed"), "false");
+  await allStages.click();
+  assert.equal(await boardColumns.count(), 9);
+  await nav(5);
+  await nav(4);
+  assert.equal(await allStages.getAttribute("aria-pressed"), "true");
+  assert.equal(await boardColumns.count(), 9);
+  await allStages.click();
+  assert.equal(await boardColumns.count(), 0);
+  await p.getByText("Нет карточек по этим фильтрам", { exact: true }).waitFor();
+  await p.getByText("Новая задача", { exact: true }).click();
+  const projectInput = p
+    .locator(".editor")
+    .getByRole("combobox", { name: "Проект", exact: true });
+  assert.equal(await projectInput.isDisabled(), true);
+  await p.keyboard.press("Control+j");
+  assert.equal(await p.locator(".workspace-dock").count(), 0);
+  await p.keyboard.press("Escape");
+  await p.locator(".task-editor-drawer").waitFor({ state: "detached" });
+  await p.locator(".view-switch").getByLabel("Список").click();
+  await p.locator(".task-board-list").waitFor();
+  await nav(8);
+  await p.keyboard.press("Alt+ArrowLeft");
+  await p.locator(".task-board-list").waitFor();
+  await p.keyboard.press("Control+j");
+  const dock = p.locator(".workspace-dock");
+  await dock.waitFor();
+  await dock.getByText("Очередь", { exact: true }).click();
+  assert.equal(
+    await dock.locator(".dock-rows").getByText("demo", { exact: true }).count(),
+    0,
+  );
+  await p.keyboard.press("Control+j");
+  await dock.waitFor({ state: "detached" });
+  await search.fill("transient tab filter");
+  await tabs.last().focus();
+  await p.keyboard.press("ArrowLeft");
+  assert.equal(await search.inputValue(), "");
+  await p.getByText("Карточки", { exact: true }).click();
+  await tabs.last().click();
+  assert.equal(await search.inputValue(), "transient tab filter");
+  await p.getByLabel("Закрыть вкладку").click();
+  await p.getByLabel("Вернуть вкладку").click();
+  assert.equal(await search.inputValue(), "transient tab filter");
+  assert.equal(streams, 1);
+  await p.getByLabel("Закрепить", { exact: true }).click();
+  await p.reload();
+  await tabs.last().waitFor();
+  assert.equal(await projects.inputValue(), "watch");
+  assert.equal(await search.inputValue(), "");
+  await p.getByLabel("Открепить", { exact: true }).click();
+  await p.getByLabel("Закрыть вкладку").click();
+  await nav(0);
+  await p.keyboard.press("Control+p");
+  await list.waitFor();
+  assert(await projects.evaluate((input) => input === document.activeElement));
+  await p.keyboard.press("Escape");
+  await nav(3);
+  await p.setViewportSize({ width: 640, height: 435 });
+  const graph = p.locator(".graph");
+  await graph.locator(".react-flow__node").first().waitFor();
+  const graphRect = await graph.boundingBox();
+  assert(
+    graphRect &&
+      graphRect.height >= 140 &&
+      graphRect.y + graphRect.height <= 435,
+    JSON.stringify(graphRect),
+  );
+  await p.getByText("Развернуть", { exact: true }).click();
+  await p.locator(".graph-focus").waitFor();
+  assert((await graph.boundingBox()).height > 350);
+  await p.keyboard.press("Escape");
+  await p.locator(".graph-focus").waitFor({ state: "detached" });
+  assert.equal(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+    640,
+  );
+  await p.setViewportSize({ width: 1440, height: 950 });
+  await nav(0);
+
+  await p.keyboard.press("Control+k");
+  const palette = p.locator("dialog.command-palette[open]");
+  await palette.locator("input").fill("demo");
+  await palette.locator(".palette-results button").first().waitFor();
+  await p.keyboard.press("Escape");
+  await palette.waitFor({ state: "detached" });
   await pick(projects, "DeMo");
   await pick(p.getByRole("combobox", { name: "Agent", exact: true }), "codex");
   await pick(
@@ -40,7 +191,7 @@ try {
   await search.fill("  WaTcH ");
   assert.equal(await p.locator(".tiles section").count(), 1);
   await countProjects();
-  await p.getByText("Профиль", { exact: true }).click();
+  await p.getByRole("button", { name: "Профиль", exact: true }).click();
   const dialog = p.locator("dialog.profile-drawer");
   const toml = dialog.getByLabel("Profile TOML");
   await toml.waitFor();
@@ -80,8 +231,34 @@ try {
 
   const nodes = p.locator(".react-flow__node");
   await nodes.filter({ hasText: "watch (0)" }).waitFor();
+  assert.equal(await nodes.count(), 2);
+  await p.getByLabel(/Показывать завершённые ходы/).check();
+  await p.waitForFunction(
+    () => document.querySelectorAll(".react-flow__node").length === 4,
+  );
   assert.equal(await nodes.count(), 4);
+  const movableNode = nodes.filter({ hasText: "watch (0)" });
+  await movableNode.scrollIntoViewIfNeeded();
+  const bounds = await movableNode.boundingBox();
+  await p.mouse.move(bounds.x + 40, bounds.y + 22);
+  await p.mouse.down();
+  await p.mouse.move(bounds.x + 80, bounds.y + 44, { steps: 10 });
+  await p.mouse.up();
+  const pinKey = "pc.graph.pins.v1.all";
+  await p.waitForFunction((k) => !!localStorage.getItem(k), pinKey);
+  const transform = await movableNode.evaluate((n) => n.style.transform);
   await nav(4);
+  await nav(3);
+  await movableNode.waitFor();
+  assert.equal(await movableNode.evaluate((n) => n.style.transform), transform);
+  await p.getByText("Сбросить позиции").click();
+  assert.equal(await p.evaluate((k) => localStorage.getItem(k), pinKey), null);
+  await assertPinch(p, ".graph");
+  await nav(4);
+  const chatToggle = p.getByLabel(/Показывать ходы Codex/);
+  assert.equal(await chatToggle.isChecked(), false);
+  assert.equal(await p.locator("[data-lane=COMPLETED] button").count(), 0);
+  await chatToggle.check();
   const card = p.locator("[data-lane=CREATED] button");
   await search.fill("intentionally hidden");
   await pick(p.getByRole("combobox", { name: "Agent", exact: true }), "codex");
@@ -89,7 +266,7 @@ try {
     p.getByRole("combobox", { name: "Status", exact: true }),
     "COMPLETED",
   );
-  await p.getByText("Новая задача", { exact: true }).click();
+  await p.keyboard.press("Control+Shift+n");
   const edit = p.locator(".editor");
   const title = edit.getByLabel("Задача", { exact: true });
   const projectField = edit.getByLabel("Проект", { exact: true });
@@ -112,6 +289,8 @@ try {
   assert.equal(await options.count(), 1);
   await options.first().click();
   assert.equal(await projectField.inputValue(), "watch");
+  assert.equal(await title.inputValue(), "");
+  await title.fill("<img src=x onerror=alert(1)>");
   await owner.click();
   await owner.fill("kimi");
   assert.equal(await options.first().getAttribute("aria-disabled"), "true");
@@ -121,7 +300,7 @@ try {
   assert.equal(await owner.inputValue(), "Не назначен");
   await edit.locator("textarea").fill("Check");
   await pick(edit.getByLabel("Приоритет"), "4");
-  await edit.getByText("Сохранить").click();
+  await edit.getByRole("button", { name: "Сохранить", exact: true }).click();
   await card.waitFor();
   assert.equal(await card.locator("img").count(), 0);
   await card.dragTo(p.locator("[data-lane=IN_PROGRESS]"));
@@ -131,7 +310,7 @@ try {
   await active.click();
   await p.locator(".drawer").getByText("Подзадача", { exact: true }).click();
   await title.fill("child");
-  await edit.getByText("Сохранить").click();
+  await edit.getByRole("button", { name: "Сохранить", exact: true }).click();
   await card.waitFor();
   await nav(3);
   await nodes.filter({ hasText: "watch (2)" }).waitFor();
@@ -158,10 +337,22 @@ try {
   );
   await phase.fill("заверш");
   await phase.press("Enter");
-  await edit.getByText("Сохранить").click();
+  await edit.getByRole("button", { name: "Сохранить", exact: true }).click();
   await active.waitFor({ state: "detached" });
   assert.equal(await p.locator("[data-lane=COMPLETED] button").count(), 2);
   await p.setViewportSize({ width: 1440, height: 950 });
+  await search.fill("onerror");
+  await p
+    .getByText("Нет открытых задач в этом представлении", { exact: true })
+    .waitFor();
+  assert.equal(await boardColumns.count(), 1);
+  assert.equal(
+    await boardColumns.first().getAttribute("data-lane"),
+    "COMPLETED",
+  );
+  await allStages.click();
+  assert.equal(await boardColumns.count(), 9);
+  await allStages.click();
   await search.fill("child");
   await card.waitFor();
   assert.equal(await p.locator("[data-lane=COMPLETED] button").count(), 0);
@@ -170,7 +361,7 @@ try {
   await p.locator(".empty").waitFor();
   await countProjects();
   await search.fill("WaTcH");
-  await p.getByText("Профиль", { exact: true }).click();
+  await p.getByRole("button", { name: "Профиль", exact: true }).click();
   await toml.waitFor();
   const current = await toml.inputValue();
   const milestone = 'milestones = ["Ship"]';
@@ -187,7 +378,7 @@ try {
   await nav(4);
   await card.click();
   await pick(edit.getByLabel("Этап проекта"), "shi");
-  await edit.getByText("Сохранить").click();
+  await edit.getByRole("button", { name: "Сохранить", exact: true }).click();
   await edit.waitFor({ state: "detached" });
   await nav(3);
   await search.fill("watch");
@@ -236,7 +427,7 @@ try {
   await p.getByText("Новая задача", { exact: true }).click();
   assert.equal(await projectField.inputValue(), "watch");
   await title.fill("Задача выбранного проекта");
-  await edit.getByText("Сохранить").click();
+  await edit.getByRole("button", { name: "Сохранить", exact: true }).click();
   await p.getByText("Задача выбранного проекта").waitFor();
   await p.reload();
   await nav(4);
@@ -275,9 +466,136 @@ try {
   await projectField.press("ArrowUp");
   await projectField.press("Enter");
   assert.equal(await projectField.inputValue(), "Отчёт · ~/sample/team-57");
+  await p.reload();
+  await nav(0);
+  const recent = p
+    .locator(".activity-overview")
+    .getByRole("button")
+    .filter({ hasText: "Fixture feature" });
+  console.log("implementation");
+  await recent.getByText("Реализация").waitFor();
+  console.log("testing");
+  await recent.getByText("Тестирование").waitFor();
+  assert.equal(await recent.count(), 1);
+  await recent.click();
+  await p.getByText(/Этап отмечен агентом/).waitFor();
+  await p.keyboard.press("Escape");
+  await nav(3);
+  await nodes
+    .filter({ hasText: "Fixture feature" })
+    .getByText(/Тестирование/)
+    .waitFor();
+  console.log("results");
+  await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await nav(4);
+  const review = p.locator("[data-lane=REVIEW_PENDING]");
+  const inspector = p.locator(".worker-inspector .drawer");
+  const fileDialog = p.locator("dialog.result-files-dialog[open]");
+  const body = fileDialog.locator("pre");
+  await review.getByText("Fixture single result", { exact: true }).click();
+  await inspector
+    .getByRole("button", { name: "PROJECT_OVERVIEW.md", exact: true })
+    .click();
+  await body.getByText("<script>fixture</script>", { exact: false }).waitFor();
+  assert.equal(await fileDialog.locator("script").count(), 0);
+  await fileDialog
+    .getByRole("button", { name: "Копировать путь", exact: true })
+    .click();
+  assert.equal(
+    await p.evaluate(() => navigator.clipboard.readText()),
+    "PROJECT_OVERVIEW.md",
+  );
+  // Exercise the fallback used when WebKit denies the async clipboard API.
+  const copied = await p.evaluateHandle(() => {
+    const clipboard = navigator.clipboard;
+    const nativeWrite = clipboard.writeText.bind(clipboard);
+    const original = clipboard.writeText;
+    clipboard.writeText = () =>
+      Promise.reject(new Error("Fixture uses the fallback"));
+    return { clipboard, original, nativeWrite };
+  });
+  await fileDialog
+    .getByRole("button", { name: "Копировать текст", exact: true })
+    .click();
+  await fileDialog.getByText("Скопировано", { exact: true }).waitFor();
+  assert.equal(
+    await p.evaluate(() => navigator.clipboard.readText()),
+    "# Result\n<script>fixture</script>\n",
+  );
+  await copied.evaluate(({ clipboard, original }) => {
+    clipboard.writeText = original;
+  });
+  await copied.dispose();
+  await p.keyboard.press("Escape");
+  await fileDialog.waitFor({ state: "detached" });
+  assert(await inspector.isVisible());
+  const ok = inspector.getByRole("button", { name: "Всё ок", exact: true });
+  const notes = inspector.getByLabel("Замечания к задаче");
+  await notes.fill("Fixture feedback");
+  assert(await ok.isDisabled());
+  await notes.fill("");
+  await ok.click();
+  await inspector.getByRole("button", { name: "Отмена", exact: true }).click();
+  await ok.click();
+  await inspector.getByRole("button", { name: "Принять предложение" }).click();
+  await inspector.getByText("Принято без замечаний", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  await p
+    .locator("[data-lane=COMPLETED]")
+    .getByText("Fixture single result", { exact: true })
+    .click();
+  await inspector
+    .getByRole("button", { name: "PROJECT_OVERVIEW.md", exact: true })
+    .click();
+  await body.getByText("<script>fixture</script>", { exact: false }).waitFor();
+  await p.keyboard.press("Escape");
+  await fileDialog.waitFor({ state: "detached" });
+  await p.keyboard.press("Escape");
+  await inspector.waitFor({ state: "detached" });
+  await review.getByText("Fixture multiple results", { exact: true }).click();
+  await inspector
+    .getByRole("button", { name: "Открыть файлы · 4" })
+    .or(inspector.getByRole("button", { name: "Открыть файлы 4" }))
+    .click();
+  const searchFile = fileDialog.getByRole("searchbox", {
+    name: "Поиск по файлам результата",
+  });
+  await searchFile.fill("project_overview");
+  await fileDialog
+    .getByRole("checkbox", { name: "Выбрать путь PROJECT_OVERVIEW.md" })
+    .check();
+  await searchFile.fill("test_app.py");
+  await fileDialog
+    .getByRole("checkbox", { name: "Выбрать путь test_app.py" })
+    .check();
+  await fileDialog.getByRole("button", { name: /test_app\.py Удалён/ }).click();
+  await fileDialog.getByText("Содержимое до удаления").waitFor();
+  assert.match(await body.innerText(), /def test_add/);
+  await fileDialog.getByRole("button", { name: "Копировать пути · 2" }).click();
+  assert.equal(
+    await p.evaluate(() => navigator.clipboard.readText()),
+    "PROJECT_OVERVIEW.md\ntest_app.py",
+  );
+  await p.setViewportSize({ width: 390, height: 844 });
+  await searchFile.fill("roadmap");
+  await fileDialog.getByRole("button", { name: /docs\/roadmap-/ }).click();
+  await body.getByText("Fixture with a long path.").waitFor();
+  assert(await fileDialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await fileDialog
+    .getByRole("button", { name: "Закрыть файлы результата" })
+    .click();
+  assert(await inspector.isVisible());
+  await ok.click();
+  await inspector.getByText(/Вы отметили, что замечаний нет/).waitFor();
+  assert.equal(await ok.count(), 0);
+  assert(
+    await inspector
+      .getByRole("button", { name: "Запустить тесты" })
+      .isVisible(),
+  );
   assert.deepEqual(errors, []);
   console.log(
-    "Project and event search, Codex usage, board, drag, persistence, watch-only, chat, mobile, graph and HTML checks passed",
+    "Project and event search, Codex usage, board, chat, mobile, graph and task snapshot previews passed",
   );
 } finally {
   await b.close();

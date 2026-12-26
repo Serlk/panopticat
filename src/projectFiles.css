@@ -1,0 +1,78 @@
+.project-files {
+  border: 1px solid var(--border, #3c4653);
+  border-radius: 0.6rem;
+  margin-block: 0.75rem;
+  overflow: hidden;
+}
+
+.project-files > summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  font-weight: 600;
+}
+
+.project-files > summary::after {
+  content: "›";
+  margin-left: auto;
+}
+
+.project-files[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+.project-files-body {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0 0.75rem 0.75rem;
+  min-width: 0;
+}
+
+.project-files-body input {
+  flex: 1 1 10rem;
+  min-width: 0;
+  padding: 0.4rem;
+}
+
+.project-file-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow: auto;
+  max-height: 16rem;
+}
+
+.project-file-list button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  gap: 0.5rem;
+  width: 100%;
+  border-radius: 0;
+}
+
+.project-file-list button span,
+.project-file-preview strong {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.project-file-preview .row {
+  justify-content: space-between;
+}
+
+.project-file-preview pre {
+  padding: 0.55rem;
+  overflow: auto;
+  max-height: 20rem;
+  font-size: 0.78rem;
+  tab-size: 4;
+}
+
+.project-files-pager {
+  justify-content: center;
+}

@@ -1,0 +1,295 @@
+.center-view {
+  min-width: 0;
+}
+.center-view button {
+  white-space: normal;
+}
+.center-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 16px 19px;
+}
+.center-summary p,
+.center-fields dd {
+  margin: 0;
+}
+.center-summary > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.center-summary > svg {
+  color: var(--accent);
+}
+.center-note {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--raised);
+  border-left: 3px solid var(--blue);
+  overflow-wrap: anywhere;
+}
+.center-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.center-fields > div {
+  background: var(--raised);
+  border-radius: 6px;
+  padding: 8px 11px;
+  min-width: 0;
+}
+.center-fields dt,
+.center-view small {
+  color: var(--muted);
+}
+.center-fields dd,
+.center-list,
+.center-prewrap {
+  overflow-wrap: anywhere;
+}
+.center-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.center-grid {
+  margin-bottom: 0;
+}
+.center-provider .center-note,
+.center-provider .center-actions {
+  margin-top: 12px;
+}
+.center-provider .center-actions button {
+  margin-top: 0;
+}
+.center-view .center-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 5px;
+}
+.center-list .row > span {
+  flex: 1;
+}
+.center-form fieldset,
+.center-form-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.center-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  justify-items: start;
+}
+.center-form fieldset > label,
+.center-form-fields {
+  width: 100%;
+}
+.center-form-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(188px, 100%), 1fr));
+}
+.center-form label,
+.center-form-label {
+  display: grid;
+  gap: 5px;
+}
+.center-form textarea,
+.center-form-label textarea {
+  margin: 0;
+  padding: 8px;
+  resize: vertical;
+  min-height: 52px;
+  width: 100%;
+}
+.center-job-list {
+  padding: 0 16px;
+}
+.center-job {
+  border-top: 1px solid var(--line);
+  padding-block: 4px;
+  min-width: 0;
+}
+.center-job:first-child {
+  border-top: 0;
+}
+.center-job summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  padding: 10px 8px;
+}
+.center-job summary > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.center-job summary strong,
+.center-job summary small {
+  display: block;
+}
+.center-job .pad {
+  padding: 8px;
+}
+.center-job ul,
+.center-job ol {
+  margin: 5px 0;
+  padding-inline-start: 18px;
+  overflow-wrap: anywhere;
+}
+.center-prewrap {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.center-table small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.center-table button {
+  max-width: min(260px, 55vw);
+  overflow-wrap: anywhere;
+}
+.center-table code,
+.center-detail code {
+  overflow-wrap: anywhere;
+}
+.center-table td {
+  min-width: 115px;
+}
+.center-link {
+  border: 0;
+  color: var(--blue);
+}
+.center-detail {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+.center-search {
+  min-width: min(170px, 100%);
+  max-width: 100%;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 8px;
+}
+.git-graph {
+  width: 100%;
+  height: clamp(320px, 58vh, 590px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  --xy-background-color: var(--bg);
+  --xy-controls-button-background-color: var(--panel);
+  --xy-controls-button-color: var(--fg);
+  --xy-controls-button-border-color: var(--line);
+}
+.git-node {
+  width: 245px;
+  min-height: 70px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.git-node.active,
+.git-node:hover {
+  border-color: var(--accent);
+}
+.git-node strong {
+  margin-right: 7px;
+  color: var(--blue);
+}
+.git-node span:not(.badge),
+.git-ref {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.center-commit-list {
+  display: grid;
+  gap: 5px;
+}
+.center-commit-list button {
+  text-align: left;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.center-diffs {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: auto;
+  max-height: 560px;
+}
+.center-diffs summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  padding: 7px 10px;
+  background: var(--raised);
+}
+.center-diffs pre {
+  padding: 0 8px;
+  margin: 0;
+  overflow: auto;
+  tab-size: 4;
+  white-space: pre;
+}
+.center-diffs span {
+  display: block;
+}
+.center-split > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.diff-add {
+  background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+  color: var(--accent);
+}
+.diff-del {
+  background: color-mix(in srgb, var(--red) 15%, var(--panel));
+  color: var(--red);
+}
+.diff-hunk {
+  color: var(--blue);
+}
+@media (min-width: 641px) {
+  .side nav {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+.strata-node {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.strata-node dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 14px;
+  margin: 0;
+}
+.strata-node dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.strata-node dd {
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

@@ -12,6 +12,10 @@ export const scopes = [
   "quotas",
   "events",
   "settings",
+  "providers",
+  "command",
+  "repositories",
+  "order",
 ] as const;
 
 type Filters = {
@@ -34,16 +38,25 @@ function projectText(project: Project) {
     project.group,
     project.component,
     project.technology_stack?.join(" "),
+    ...(project.evidence?.stack ?? []).flatMap((item) => [
+      item.name,
+      ...item.markers,
+    ]),
+    ...(project.evidence?.components ?? []),
+    ...(project.evidence?.documents ?? []),
     project.goals,
     project.branch,
     project.revision,
     project.stage,
     ...project.milestones,
-    !project.allowed
-      ? "watch"
-      : project.kimi_enabled === false
-        ? "codex"
-        : "kimi",
+    project.allowed
+      ? (
+          project.providers ??
+          (project.kimi_enabled === false ? ["codex"] : ["kimi"])
+        )
+          .filter((name) => name !== "kimi" || project.kimi_enabled !== false)
+          .join(" ")
+      : "watch",
     project.archived ? "архив archived" : "",
   ].join(" ");
 }

@@ -15,7 +15,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { T } from "./api";
-import "./locomote.css";
+import "./vehicledemo.css";
 
 const Preview = lazy(() => import("./ModelPreview"));
 const views = [
@@ -102,7 +102,7 @@ function Document({ s, name, t }: { s: Snapshot; name: string; t: T }) {
   useEffect(() => {
     if (meta?.status !== "ok") return;
     const controller = new AbortController();
-    fetch("/api/locomote/document/" + name + "?revision=" + s.revision, {
+    fetch("/api/vehicledemo/document/" + name + "?revision=" + s.revision, {
       signal: controller.signal,
       mode: "same-origin",
       redirect: "error",
@@ -249,7 +249,7 @@ function Runs({ runs, t }: { runs: Run[]; t: T }) {
   );
 }
 
-export default function Locomote({ s, t }: { s: Snapshot; t: T }) {
+export default function VehicleDemo({ s, t }: { s: Snapshot; t: T }) {
   const [page, go] = useState<Page>("architecture");
   const m = s.map;
   const [part, choose] = useState(Object.keys(m.subsystems)[0]);
@@ -265,6 +265,7 @@ export default function Locomote({ s, t }: { s: Snapshot; t: T }) {
       ? [
           "REVIEW_PENDING",
           "REVIEW_UNVERIFIED",
+          "PROPOSAL_ACCEPTED",
           "APPROVED",
           "APPLIED",
           "CHANGES_REQUESTED",
@@ -277,10 +278,10 @@ export default function Locomote({ s, t }: { s: Snapshot; t: T }) {
           : !!r.subsystem && groups[page]?.includes(r.subsystem),
   );
   return (
-    <section className="loc card" aria-label="LOCOMOTE">
+    <section className="loc card" aria-label="VEHICLEDEMO">
       <header>
         <TrainFront size={25} />
-        <h2>LOCOMOTE</h2>
+        <h2>VEHICLEDEMO</h2>
         <span>WATCH</span>
         <small>
           {t("Локальный снимок", "Local snapshot")} · {s.revision.slice(0, 12)}
@@ -425,7 +426,7 @@ export default function Locomote({ s, t }: { s: Snapshot; t: T }) {
               const f = s.files[k];
               return (
                 <div key={k}>
-                  <b>{k === "model" ? "maz537.glb" : "maz537_" + k + ".png"}</b>
+                  <b>{k === "model" ? "truck.glb" : "truck_" + k + ".png"}</b>
                   <small>
                     {f.format || f.dimensions?.join(" × ")} ·{" "}
                     {f.bytes ? (f.bytes / 1048576).toFixed(2) + " MiB" : "—"}

@@ -1,3 +1,4 @@
+import ProjectFiles from "./ProjectFiles";
 import { Picker, numbers } from "./Picker";
 import { useEffect, useId, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
@@ -118,7 +119,10 @@ function sumMeasured(values: (number | undefined)[]) {
 }
 
 function projectMetrics(project: Project, data: Data) {
-  const tasks = data.tasks.filter((task) => task.project === project.id);
+  const tasks = data.tasks.filter(
+    (task) =>
+      task.project === project.id && task.source !== "codex" && !task.retry,
+  );
   const taskById = new Map(tasks.map((task) => [task.task_id, task]));
   const units = data.units.filter((unit) => taskById.has(unit.task));
   const events = data.events.filter((event) => event.project_id === project.id);
@@ -130,7 +134,7 @@ function projectMetrics(project: Project, data: Data) {
   );
   const blocked = tasks.filter(
     (task) =>
-      task.status === "BLOCKED" ||
+      ["BLOCKED", "STALE", "WAITING_FOR_PROVIDER"].includes(task.status) ||
       (task.status === "QUEUED" &&
         (project.archived ||
           project.stage === "PAUSED" ||
@@ -149,11 +153,17 @@ function projectMetrics(project: Project, data: Data) {
     running
       .filter((task) => task.status !== "IN_PROGRESS")
       .map((task) => task.owner)
-      .filter((owner) => owner === "codex" || owner === "kimi"),
+      .filter((owner) => owner && owner !== "unassigned"),
   );
   return {
     activeAgents: [...agents].map((agent) =>
-      agent === "codex" ? "Codex" : "Kimi",
+      agent === "codex"
+        ? "Codex"
+        : agent === "kimi"
+          ? "Kimi"
+          : agent === "strata"
+            ? "Strata"
+            : agent,
     ),
     running: running.length,
     queued: queued.length,
@@ -612,6 +622,7 @@ function ProfileEditor({
       <div className="profile-drawer-body">
         {profile ? (
           <>
+            <ProjectFiles key={project.id} project={project.id} t={t} />
             <div className="row profile-toolbar">
               <span>
                 {label(

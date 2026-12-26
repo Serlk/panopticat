@@ -1,0 +1,2 @@
+# Panopticat client
+Keep React shared by web and desktop. The sibling panopticat_agents daemon owns the queue, policy and review decisions. Use bounded authenticated projections, never raw credentials. WebView has no shell or file commands. Verify UI changes with npm run build, node --test src/*.test.ts and disposable backend browser tests. Native tests run in src-tauri with cargo test --locked. Never transmit local project or dashboard data to a new provider.

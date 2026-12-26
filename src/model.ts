@@ -1,8 +1,8 @@
-/** A bounded, static GLB subset for the approved LOCOMOTE preview. */
+/** A bounded, static GLB subset for the approved VEHICLEDEMO preview. */
 export const textureFiles = {
-  paint: "maz537_paint.png",
-  orm: "maz537_orm.png",
-  instruments: "maz537_instruments.png",
+  paint: "truck_paint.png",
+  orm: "truck_orm.png",
+  instruments: "truck_instruments.png",
 } as const;
 export type TextureKey = keyof typeof textureFiles;
 type ResourceKey = TextureKey | "model";
@@ -404,7 +404,7 @@ async function download(
   const expectedType = model ? "model/gltf-binary" : "image/png";
   ensure(/^[a-f0-9]{64}$/.test(revision));
   const response = await fetch(
-    "/api/locomote/asset/" + key + "?revision=" + revision,
+    "/api/vehicledemo/asset/" + key + "?revision=" + revision,
     {
       credentials: "same-origin",
       mode: "same-origin",

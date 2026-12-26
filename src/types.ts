@@ -1,11 +1,67 @@
+export type ProviderMetrics = Record<string, string | number>;
+
+export type ProviderAttempt = {
+  provider: string;
+  at: number;
+  reason: string | null;
+  end?: number;
+};
+
 export type Task = {
- task_id:string; project:string; title:string; kind:string; owner:string; phase:string;
- status:string; created:number; updated:number; history:[number,string][];
- execution_time:number; depends_on:string[]; reason:string|null; model:string;
- summary:string; changed:string[]; tests:{exit:number;at:number}[]; session:string|null;
- result_revision:string|null; base_revision:string; approval:string|null; reviewed:string|null;
- artifacts:number; priority:number; iterations:number; inBytes:number;outBytes:number; commit:string|null;
- source?:string; parent_id?:string|null; planning_parent?:string; version?:number; criteria?:string;
- milestone?:string|null; module?:string|null; category?:string; routing_reason?:string; profile_version?:number;
- mode:string; retry:string|null
-}
+  rating?: number | null;
+  result_stamp?: string;
+  task_id: string;
+  project: string;
+  title: string;
+  kind: string;
+  owner: string;
+  phase: string;
+  status: string;
+  created: number;
+  updated: number;
+  history: [number, string][];
+  reports?: [number, string][];
+  execution_time: number;
+  depends_on: string[];
+  reason: string | null;
+  model: string;
+  summary: string;
+  changed: string[];
+  tests: { exit: number; at: number }[];
+  session: string | null;
+  result_revision: string | null;
+  base_revision: string;
+  approval: string | null;
+  reviewed: string | null;
+  artifacts: number;
+  tested?: string | null;
+  plan?: string;
+  advisory?: boolean;
+  script_name?: string | null;
+  strata_route?: string | null;
+  operator_ack?: string | null;
+  test_configured?: boolean;
+  partial_snapshot?: boolean;
+  origin_turn?: string | null;
+  folder_scope?: string[] | null;
+  omitted_links?: number;
+  omitted_sensitive?: number;
+  priority: number;
+  iterations: number;
+  inBytes: number;
+  outBytes: number;
+  commit: string | null;
+  source?: string;
+  parent_id?: string | null;
+  planning_parent?: string;
+  version?: number;
+  criteria?: string;
+  milestone?: string | null;
+  module?: string | null;
+  category?: string;
+  routing_reason?: string;
+  profile_version?: number;
+  mode: string;
+  retry: string | null;
+  attempts?: ProviderAttempt[];
+};

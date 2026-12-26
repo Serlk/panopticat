@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { duration, type T } from "./api";
 import { Badge, type Props } from "./views";
+import { ModelUsage } from "./ModelUsage";
 
 const date = (s: number, t: T) =>
   new Date(s * 1000).toLocaleString(t("ru-RU", "en-GB"), {
@@ -94,7 +95,13 @@ function Meter({
     </div>
   );
 }
-export function Quotas({ t, manage, data, control }: Props) {
+export function Quotas({
+  t,
+  manage,
+  data,
+  control,
+  project,
+}: Props & { project?: string }) {
   const { breaker, codex_limits: c, kimi_snapshot: k } = data;
   const [busy, set] = useState(false),
     [editing, edit] = useState(false);
@@ -106,12 +113,21 @@ export function Quotas({ t, manage, data, control }: Props) {
   };
   const periods = Object.keys(labels) as Array<keyof typeof labels>;
   const cooldown = Math.max(0, Math.ceil(60 - now + (c.attempt || 0)));
+  const kimiCooldown = Math.max(0, Math.ceil(60 - now + (k.attempt || 0)));
+  const interval = data.quota_refresh_seconds || 0;
+  const schedule = interval
+    ? t("Автообновление каждые", "Auto-refresh every") +
+      " " +
+      interval / 60 +
+      t(" мин", " min")
+    : t("Ручное обновление", "Manual refresh");
   const blocked =
     data.controls.force_codex ||
     data.controls.pause_kimi ||
     data.controls.paused;
   return (
     <>
+      <ModelUsage data={data} project={project} t={t} />
       <section className="card pad quota">
         <h3>Kimi Code</h3>
         <div className="row wrap">
@@ -130,7 +146,10 @@ export function Quotas({ t, manage, data, control }: Props) {
         {k.at > 0 ? (
           <>
             <p>
-              {t("Ручной снимок", "Manual snapshot")} · {date(k.at, t)}
+              {k.source === "cli_usage"
+                ? "Kimi CLI · /usage"
+                : t("Ручной снимок", "Manual snapshot")}{" "}
+              · {date(k.at, t)}
             </p>
             {k.windows.map((w) => (
               <Meter
@@ -150,8 +169,53 @@ export function Quotas({ t, manage, data, control }: Props) {
             )}
           </p>
         )}
+        <small>{schedule}</small>
+        {k.source === "cli_usage" && (
+          <small>
+            {t(
+              "Сброс указан приблизительно по таймеру CLI.",
+              "Approximate reset from CLI countdown.",
+            )}
+          </small>
+        )}
+        {k.failed && (
+          <small role="alert">
+            {t(
+              "Экран /usage недоступен. Свежих данных нет.",
+              "Cannot read /usage. No fresh data.",
+            )}
+          </small>
+        )}
+        {k.at > 0 &&
+          (k.failed ||
+            now - k.at > Math.max(900, interval * 2) ||
+            k.windows.some((w) => w.resetsAt && w.resetsAt <= now)) && (
+            <small className="gold">
+              {t("Данные устарели", "Snapshot is stale")}
+            </small>
+          )}
+        {manage && (
+          <button
+            disabled={busy || kimiCooldown > 0}
+            onClick={async () => {
+              set(true);
+              await control("kimi_limits");
+              set(false);
+            }}
+          >
+            <RefreshCw size={14} />
+            {t("Обновить Kimi", "Refresh Kimi")}
+            {kimiCooldown > 0 ? " · " + kimiCooldown + t(" с", " s") : ""}
+          </button>
+        )}
         <a
           href="https://www.kimi.ai/code/console"
+          onClick={(ev) => {
+            if (window.__PANOPTICAT_DESKTOP__) {
+              ev.preventDefault();
+              location.assign("/__panopticat/kimi-console");
+            }
+          }}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -250,7 +314,8 @@ export function Quotas({ t, manage, data, control }: Props) {
         ) : null}
       </section>
       <section className="card pad quota">
-        <h3>Codex</h3>
+        <h3>Codex · {t("чат", "chat")}</h3>
+        <small>{schedule}</small>
         {c.at > 0 && (
           <small>
             {t("Снимок аккаунта", "Account snapshot")} · {date(c.at, t)}
@@ -329,6 +394,40 @@ export function Quotas({ t, manage, data, control }: Props) {
             )}
           </small>
         )}
+        {data.worker_limits && (
+          <>
+            <h4>Codex · {t("фоновый исполнитель", "background worker")}</h4>
+            <small>
+              {data.worker_limits.at
+                ? date(data.worker_limits.at, t)
+                : t("Нет снимка", "No snapshot")}
+            </small>
+            {(data.worker_limits.failed ||
+              now - data.worker_limits.at > 900) && (
+              <small className="gold">
+                {t("Данные устарели", "Stale data")}
+              </small>
+            )}
+            {data.worker_limits.windows.map((w) => (
+              <Meter
+                t={t}
+                key={(w.group || "worker") + w.window}
+                label={
+                  (w.group ? w.group + " · " : "") +
+                  period(w.windowDurationMins, w.window, t)
+                }
+                used={w.usedPercent}
+                reset={w.resetsAt}
+              />
+            ))}
+            <small>
+              {t(
+                "Для назначения задач используется этот снимок. Окна чата и воркера могут относиться к общей подписке.",
+                "The router uses this snapshot. Chat and worker windows may share a subscription.",
+              )}
+            </small>
+          </>
+        )}
         {c.tokens?.lifetimeTokens !== undefined && (
           <p>
             {t("Токены аккаунта за всё время", "Lifetime account tokens")} ·{" "}
@@ -343,8 +442,8 @@ export function Quotas({ t, manage, data, control }: Props) {
         )}
         <small>
           {t(
-            "Показаны только окна, полученные от Codex. Обновление вручную, без запроса модели.",
-            "Only windows reported by Codex are shown. Manual refresh makes no model request.",
+            "Показаны только окна, полученные от Codex. Обновление без запроса модели.",
+            "Only windows reported by Codex are shown. Refresh makes no model request.",
           )}
         </small>
       </section>

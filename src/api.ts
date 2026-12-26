@@ -1,4 +1,4 @@
-import type { Task } from "./types";
+import type { ProviderMetrics, Task } from "./types";
 export type EventRow = {
   event_id: number;
   timestamp: number;
@@ -12,7 +12,11 @@ export type EventRow = {
   sanitized_payload: Record<string, string | number>;
 };
 export type Project = {
-  locomote?: boolean;
+  test_configured?: boolean;
+  cloud_default?: boolean;
+  cloud_reason?: string;
+  evidence?: import("./views").Evidence;
+  vehicledemo?: boolean;
   map_status?: string;
   project_type?: string;
   profile_version?: number;
@@ -22,6 +26,9 @@ export type Project = {
   priority?: number;
   last_activity?: number;
   kimi_enabled?: boolean;
+  providers?: string[];
+  strata_allowed?: boolean;
+  strata_reason?: string;
   id: string;
   name: string;
   description: string;
@@ -33,6 +40,7 @@ export type Project = {
   revision: string;
   archived: boolean;
   allowed: boolean;
+  memory_allowed?: boolean;
   safe: boolean;
 };
 export type CodexUsage = {
@@ -45,8 +53,21 @@ export type CodexUsage = {
   output_tokens: number | null;
 };
 export type Data = {
+  supervision?: import("./Supervisor").Supervision;
+  model_usage?: import("./ModelUsage").ModelUsageRow[];
   codex_usage?: CodexUsage;
+  strata?: {
+    node?: import("./providerModel").StrataNode | null;
+    health: string;
+    active: number;
+    queued: number;
+    metrics: ProviderMetrics;
+  };
+  quota_refresh_seconds?: number;
   kimi_snapshot: {
+    source?: string;
+    failed?: boolean;
+    attempt?: number;
     at: number;
     windows: {
       period: "five_hours" | "week" | "month";
@@ -54,6 +75,7 @@ export type Data = {
       resetsAt?: number | null;
     }[];
   };
+  worker_limits?: Data["codex_limits"] | null;
   codex_limits: {
     tokens?: { lifetimeTokens?: number; peakDailyTokens?: number };
     attempt?: number;
@@ -103,16 +125,22 @@ export type Control = (
   extra?: object,
 ) => Promise<boolean>;
 export type T = (ru: string, en: string) => string;
-export async function api(endpoint: string, body?: object, csrf = "") {
+export async function api<T = any>(
+  endpoint: string,
+  body?: object,
+  csrf = "",
+  signal?: AbortSignal,
+): Promise<T> {
   const r = await fetch(
     "/api/" + endpoint,
     body
       ? {
           method: "POST",
+          signal,
           headers: { "Content-Type": "application/json", "X-CSRF": csrf },
           body: JSON.stringify(body),
         }
-      : {},
+      : { signal },
   );
   if (!r.ok) throw Error(String(r.status));
   return r.json();
@@ -127,6 +155,7 @@ export const duration = (n: number) =>
       : Math.max(n, 0).toFixed(1) + "s";
 export const color = (state: string) =>
   [
+    "PROPOSAL_ACCEPTED",
     "APPROVED",
     "COMPLETED",
     "APPLIED",
@@ -147,6 +176,7 @@ export const color = (state: string) =>
       : [
             "REVIEW_PENDING",
             "CHANGES_REQUESTED",
+            "WAITING_FOR_PROVIDER",
             "HALF_OPEN",
             "REVIEW_REQUESTED",
           ].includes(state)
@@ -155,6 +185,11 @@ export const color = (state: string) =>
           ? "blue"
           : "dim";
 export const finished = (x: Task) =>
-  ["COMPLETED", "APPLIED", "REJECTED", "FAILED", "CANCELLED"].includes(
-    x.status,
-  );
+  [
+    "COMPLETED",
+    "PROPOSAL_ACCEPTED",
+    "APPLIED",
+    "REJECTED",
+    "FAILED",
+    "CANCELLED",
+  ].includes(x.status);

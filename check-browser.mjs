@@ -31,10 +31,23 @@ try {
   await p.locator("tbody tr").first().click();
   await p.locator(".drawer").waitFor();
   await p.keyboard.press("Escape");
+  async function nav(i) {
+    const parent = i === 4 ? 3 : [2, 5].includes(i) ? 8 : i;
+    const button = p.locator(`nav button[data-page="${parent}"]`);
+    if (![0, 1, 3, 8].includes(parent) && !(await button.count()))
+      await p.locator(".advanced-toggle").click();
+    await button.click();
+    if (parent !== i)
+      await p.locator(`.view-switch [data-view="${i}"]`).first().click();
+  }
   for (let i = 1; i < 10; i++) {
-    await p.locator("nav button").nth(i).click();
+    await nav(i);
     if (i === 1) {
-      await p.getByText("Профиль", { exact: true }).first().click();
+      await p.getByText("Карточки", { exact: true }).click();
+      await p
+        .getByRole("button", { name: "Профиль", exact: true })
+        .first()
+        .click();
       const dlg = p.locator("dialog.profile-drawer");
       await dlg.getByText("Настройки и источники").click();
       await dlg.locator(".profile-effective").waitFor();
@@ -53,6 +66,19 @@ try {
       console.log("Graph project nodes", expected);
     }
     await p.waitForTimeout(80);
+  }
+  await p.locator('nav button[data-page="13"]').click();
+  await p.locator(".order-center").waitFor();
+  const total = await p.locator(".order-center article").count();
+  console.log("Order findings", total);
+  if (total) {
+    await p
+      .locator(".order-center article")
+      .first()
+      .getByRole("button", { name: "Проверить" })
+      .click();
+    await p.waitForTimeout(500);
+    assert.equal(await p.locator(".order-center [role=alert]").count(), 0);
   }
   await p.getByText("EN", { exact: true }).click();
   await p.getByLabel("Theme").click();

@@ -19,8 +19,8 @@ try {
   page.on("request", (r) => {
     const url = new URL(r.url());
     if (
-      url.pathname.startsWith("/api/locomote") ||
-      /\/assets\/(Locomote|ModelPreview)-/.test(url.pathname)
+      url.pathname.startsWith("/api/vehicledemo") ||
+      /\/assets\/(VehicleDemo|ModelPreview)-/.test(url.pathname)
     )
       sources.push(url.pathname);
     if (url.protocol !== "data:" && url.origin !== "http://127.0.0.1:" + port)
@@ -28,7 +28,15 @@ try {
   });
   await page.goto("http://127.0.0.1:" + port);
   console.log((await page.locator("pre").innerText()).split(" ").at(-1));
-  const nav = (i) => page.locator("nav button").nth(i).click();
+  async function nav(i) {
+    const parent = i === 4 ? 3 : [2, 5].includes(i) ? 8 : i;
+    const button = page.locator(`nav button[data-page="${parent}"]`);
+    if (![0, 1, 3, 8].includes(parent) && !(await button.count()))
+      await page.locator(".advanced-toggle").click();
+    await button.click();
+    if (parent !== i)
+      await page.locator(`.view-switch [data-view="${i}"]`).first().click();
+  }
   const projects = page.getByRole("combobox", { name: "Project", exact: true });
   async function pick(query) {
     await projects.click();
@@ -53,7 +61,7 @@ try {
       mask: [page.locator(".tiles .card > p:first-of-type")],
       maskColor: "#25303b",
     });
-  await pick("locomote");
+  await pick("vehicledemo");
   const panel = page.locator(".loc");
   await panel.waitFor();
   assert.equal(await panel.locator("[data-view]").count(), 12);
@@ -64,7 +72,7 @@ try {
     .click();
   await panel.locator(".loc-focus h3").filter({ hasText: "bridge" }).waitFor();
   await panel.locator(".loc-doc").last().locator("pre").waitFor();
-  await panel.screenshot({ path: join(out, "locomote.png") });
+  await panel.screenshot({ path: join(out, "vehicledemo.png") });
   for (const name of [
     "subsystems",
     "gameplay",
@@ -109,7 +117,7 @@ try {
   assert.deepEqual(errors, []);
   console.log(
     "12 views, read-only, scope and switch checks passed; assets",
-    sources.filter((x) => x.startsWith("/api/locomote/asset/")).length,
+    sources.filter((x) => x.startsWith("/api/vehicledemo/asset/")).length,
   );
   assert.equal(state, "ready");
 } finally {

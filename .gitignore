@@ -2,3 +2,25 @@ node_modules/
 dist/
 *.local
 .env*
+
+# Local credentials, runtime state and diagnostic output
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.log
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.bak
+*.trace
+/credentials/
+/secrets/
+/playwright-report/
+/test-results/

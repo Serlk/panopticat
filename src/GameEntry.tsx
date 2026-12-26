@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { Data, Project, T } from "./api";
-import type { Snapshot } from "./Locomote";
+import type { Snapshot } from "./VehicleDemo";
 
-const Game = lazy(() => import("./Locomote"));
+const Game = lazy(() => import("./VehicleDemo"));
 
 export default function GameEntry({
   project,
@@ -17,9 +17,9 @@ export default function GameEntry({
   const [error, setError] = useState("");
   const event = data.events.find((x) => x.project_id === project.id)?.event_id;
   useEffect(() => {
-    if (project.id !== "locomote" || !project.locomote) return;
+    if (project.id !== "vehicledemo" || !project.vehicledemo) return;
     const controller = new AbortController();
-    fetch("/api/locomote", {
+    fetch("/api/vehicledemo", {
       signal: controller.signal,
       mode: "same-origin",
       redirect: "error",
@@ -48,7 +48,7 @@ export default function GameEntry({
         }
       });
     return () => controller.abort();
-  }, [project.id, project.locomote, project.revision, event]);
+  }, [project.id, project.vehicledemo, project.revision, event]);
   if (error)
     return (
       <p role="alert">
