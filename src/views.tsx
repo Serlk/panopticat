@@ -111,6 +111,78 @@ export function TaskTable({ tasks, t, select, data }: Props) {
     </section>
   );
 }
+const tokenLabels = [
+  ["input_tokens", "Вход", "Input"],
+  ["cached_input_tokens", "Из кэша", "Cached input"],
+  ["output_tokens", "Выход", "Output"],
+] as const;
+
+function CodexTokens({
+  usage,
+  t,
+}: {
+  usage: Partial<
+    Record<(typeof tokenLabels)[number][0], string | number | null>
+  >;
+  t: T;
+}) {
+  const format = (count: number) => count.toLocaleString(t("ru-RU", "en-GB"));
+  return tokenLabels.map(([key, ru, en], index) => {
+    const value = usage[key];
+    return (
+      <span key={key} data-usage-field={key}>
+        {index > 0 && " · "}
+        {t(ru, en)}{" "}
+        {typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+          ? format(value)
+          : t("нет данных", "unavailable")}
+      </span>
+    );
+  });
+}
+
+export function CodexUsageCard({
+  usage,
+  t,
+}: {
+  usage: Data["codex_usage"];
+  t: T;
+}) {
+  return (
+    <section className="card pad" aria-label="Codex usage">
+      <h3>{t("Использование Codex", "Codex activity")}</h3>
+      <p>
+        {t(
+          "Все наблюдаемые проекты · весь журнал",
+          "All observed projects · full journal",
+        )}
+      </p>
+      {usage ? (
+        <>
+          <p>
+            {t("Ходов начато", "Turns started")} {usage.turns} ·{" "}
+            {t("завершено", "completed")} {usage.completed} ·{" "}
+            {t("вызовов инструментов", "tool calls")} {usage.tools}
+          </p>
+          <p>
+            <CodexTokens usage={usage} t={t} />
+          </p>
+          <small>
+            {t("Ходов с данными о токенах", "Turns with token counts")}{" "}
+            {usage.measured}/{usage.completed}.{" "}
+            {t(
+              "Кэш входит во входные токены.",
+              "Cached input is included in input tokens.",
+            )}
+          </small>
+        </>
+      ) : (
+        <p>{t("Нет данных мониторинга", "No monitoring data")}</p>
+      )}
+    </section>
+  );
+}
+
 export function Activity({ events, t, select }: Props) {
   return (
     <section className="card events">
@@ -136,6 +208,12 @@ export function Activity({ events, t, select }: Props) {
                   x.sanitized_payload.action ||
                   x.sanitized_payload.reason}
               </small>
+              {x.source === "codex" && x.event_type === "TURN_COMPLETED" && (
+                <small className="codex-tokens">
+                  {t("Токены Codex", "Codex tokens")} ·{" "}
+                  <CodexTokens usage={x.sanitized_payload} t={t} />
+                </small>
+              )}
             </div>
           </button>
         ))}
@@ -370,7 +448,13 @@ export function Projects({
   manage,
   t,
   tasks,
-}: Props & { list: Project[]; csrf: string; refresh: () => Promise<void> }) {
+  openGame,
+}: Props & {
+  list: Project[];
+  csrf: string;
+  refresh: () => Promise<void>;
+  openGame?: () => void;
+}) {
   return (
     <div className="tiles">
       {list.map((p) => {
@@ -415,6 +499,16 @@ export function Projects({
               · {q.filter((x) => x.status === "RUNNING").length}{" "}
               {t("в работе", "running")}
             </small>
+            {p.id === "locomote" && p.map_status === "invalid" && (
+              <small role="alert">
+                {t("Недоступна привязка карты", "Map binding unavailable")}
+              </small>
+            )}
+            {p.id === "locomote" && p.locomote && openGame && (
+              <button onClick={openGame}>
+                {t("Представления LOCOMOTE", "LOCOMOTE views")}
+              </button>
+            )}
             <ProjectProfile
               project={p}
               data={data}

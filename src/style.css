@@ -239,12 +239,12 @@ main {
 .top .row {
   color: var(--muted);
 }
-.top select {
+.top .picker {
   color: var(--fg);
   font-weight: 550;
   max-width: 31vw;
 }
-.top select,
+.top .picker,
 .top button {
   background: transparent;
   border-color: transparent;
@@ -316,12 +316,12 @@ main {
   color: var(--fg);
 }
 .filters label,
-.filters select {
+.filters .picker {
   font-size: 13px;
   height: 38px;
   padding: 7px 12px;
 }
-.filters select {
+.filters .picker {
   min-width: 125px;
 }
 .stats,
@@ -709,7 +709,7 @@ summary {
   margin-top: 15px;
   font-size: 13px;
 }
-.settings select {
+.settings .picker {
   margin-left: auto;
 }
 .error {
@@ -773,7 +773,7 @@ summary {
   .top {
     gap: 0;
   }
-  .filters select {
+  .filters .picker {
     min-width: 0;
     max-width: 40vw;
   }
@@ -830,7 +830,7 @@ summary {
   .filters label {
     min-width: 100%;
   }
-  .filters select {
+  .filters .picker {
     font-size: 11px;
     padding: 5px;
     flex: 1;
@@ -927,7 +927,6 @@ summary {
   font-size: 13px;
 }
 .editor input,
-.editor select,
 .editor textarea {
   font-size: 14px;
   color: var(--fg);
@@ -1002,5 +1001,106 @@ summary {
 }
 .quota-input input {
   padding: 7px;
+  font-size: 12px;
+}
+
+.picker {
+  display: inline-flex;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--fg);
+  font-size: 14px;
+}
+.picker input,
+.editor .picker input {
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 32px 8px 11px;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.picker > svg {
+  color: var(--muted);
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.top .picker input {
+  height: 34px;
+  padding-block: 4px;
+  background: transparent;
+  border-color: transparent;
+}
+.filters .picker {
+  padding: 0;
+}
+.filters .picker input {
+  padding-block: 4px;
+  min-width: 100%;
+}
+.editor .picker input {
+  padding-block: 10px;
+  background: var(--bg);
+}
+.picker input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.picker input:enabled:hover {
+  background: var(--raised);
+}
+.picker input[aria-expanded="true"] {
+  outline: 1px solid var(--accent);
+  cursor: text;
+}
+.picker-menu {
+  position: fixed;
+  z-index: 50;
+  padding: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 14px;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px var(--shadow);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.picker-menu [role="option"],
+.picker-menu [role="status"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.picker-menu [role="option"] {
+  cursor: pointer;
+}
+.picker-menu [data-active="true"],
+.picker-menu [role="option"]:hover {
+  background: var(--raised);
+}
+.picker-menu [aria-selected="true"],
+.picker-menu [aria-selected="true"] svg {
+  color: var(--accent);
+}
+.picker-menu [aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.picker-menu small,
+.picker-menu [role="status"] {
+  color: var(--muted);
+}
+.picker-menu small {
+  display: block;
   font-size: 12px;
 }

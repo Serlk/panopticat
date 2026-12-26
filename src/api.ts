@@ -12,6 +12,8 @@ export type EventRow = {
   sanitized_payload: Record<string, string | number>;
 };
 export type Project = {
+  locomote?: boolean;
+  map_status?: string;
   project_type?: string;
   profile_version?: number;
   group?: string | null;
@@ -33,7 +35,17 @@ export type Project = {
   allowed: boolean;
   safe: boolean;
 };
+export type CodexUsage = {
+  turns: number;
+  completed: number;
+  tools: number;
+  measured: number;
+  input_tokens: number | null;
+  cached_input_tokens: number | null;
+  output_tokens: number | null;
+};
 export type Data = {
+  codex_usage?: CodexUsage;
   kimi_snapshot: {
     at: number;
     windows: {

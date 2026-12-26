@@ -1,0 +1,146 @@
+.loc {
+  margin: 12px 0 22px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.loc > header,
+.loc-doc header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.loc h2,
+.loc h3,
+.loc h4 {
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.loc > header > svg,
+.loc b,
+.loc > header > span {
+  color: var(--accent);
+}
+.loc > header > span {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: 11px monospace;
+  padding: 3px 6px;
+}
+.loc > header > small,
+.loc-doc header small {
+  margin-left: auto;
+}
+.loc-tabs,
+.loc-grid,
+.loc-links,
+.loc-files,
+.loc-doc dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+  gap: 7px;
+}
+.loc-tabs {
+  grid-template-columns: repeat(6, 1fr);
+  margin: 16px 0;
+}
+.loc button {
+  height: auto;
+  white-space: normal;
+  min-width: 0;
+}
+.loc button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border-color: var(--accent);
+}
+.loc-grid {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.loc-links {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 12px;
+}
+.loc-links button,
+.loc-pilot button {
+  justify-content: space-between;
+  text-align: left;
+  gap: 10px;
+  padding: 11px;
+}
+.loc-links span,
+.loc dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.loc-focus,
+.loc-runs article,
+.loc-files > div,
+.loc-doc {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  min-width: 0;
+}
+.loc code,
+.loc small {
+  display: block;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.loc code {
+  color: var(--blue);
+}
+.loc-focus section,
+.loc-pilot,
+.loc-runs {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.loc summary {
+  padding: 7px 0;
+}
+.loc-pilot button {
+  margin: 4px 0;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.loc-doc {
+  margin-top: 14px;
+}
+.loc-doc pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 440px;
+  font: 14px/1.65 system-ui;
+  color: var(--fg);
+  margin: 0;
+  padding: 12px;
+}
+.loc-files {
+  margin-bottom: 14px;
+}
+@media (max-width: 1100px) {
+  .loc-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 780px) {
+  .loc-grid,
+  .loc-links {
+    grid-template-columns: 1fr;
+  }
+  .loc-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .loc {
+    padding: 10px;
+  }
+  .loc > header > small {
+    margin-left: 0;
+  }
+}

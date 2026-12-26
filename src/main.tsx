@@ -1,4 +1,5 @@
-import { filterData } from "./filter";
+import { Picker, projectOptions, numbers } from "./Picker";
+import { filterData, scopes } from "./filter";
 import { Quotas } from "./Quotas";
 import { createRoot } from "react-dom/client";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
@@ -44,6 +45,7 @@ import {
 } from "./api";
 import {
   Activity,
+  CodexUsageCard,
   TaskTable,
   Trend,
   Projects,
@@ -56,6 +58,7 @@ import {
 import "./style.css";
 import { Board, Editor } from "./Board";
 const Graph = lazy(() => import("./Graph"));
+import Locomote from "./GameEntry";
 const icons = [
   LayoutDashboard,
   FolderGit2,
@@ -107,7 +110,7 @@ function App() {
     [page, show] = useState(0),
     [compact, fold] = useState(localStorage.fold === "1");
   const [project, filter] = useState(""),
-    [q, search] = useState(""),
+    [queries, setQueries] = useState<Record<number, string>>({}),
     [scanning, scan] = useState(false),
     [scanCount, scanned] = useState<number>(),
     [owner, agent] = useState(""),
@@ -232,7 +235,25 @@ function App() {
         { action, value, id: id || "", ...extra },
         session?.csrf,
       );
+      if (action === "logout") {
+        auth(undefined);
+        update(undefined);
+        return true;
+      }
       await refresh();
+      if (action === "card_create") {
+        setQueries((current) => ({ ...current, 4: "" }));
+        agent("");
+        state("");
+        range(0);
+        if (project && project !== id) filter(id || "");
+        const key = (extra as { request_id?: string })?.request_id;
+        requestAnimationFrame(() =>
+          document
+            .getElementById("task-card-" + key)
+            ?.scrollIntoView({ block: "nearest", inline: "center" }),
+        );
+      }
       return true;
     } catch {
       fail(
@@ -255,20 +276,40 @@ function App() {
           <h2>{t("Подключение браузера", "Connect this browser")}</h2>
           {session?.code ? (
             <>
-              <p>
-                {t(
-                  "Выполните в локальном терминале.",
-                  "Run in a local terminal.",
-                )}
-              </p>
-              <pre>panopticat pair {session.code}</pre>
-              <small>
-                {t(
-                  "Для просмотра без управления добавьте",
-                  "For read-only access append",
-                )}{" "}
-                --read
-              </small>
+              {location.port === "8766" ? (
+                <>
+                  <p>
+                    {t(
+                      "Введите код в терминале локального просмотра.",
+                      "Enter the code in the local preview terminal.",
+                    )}
+                  </p>
+                  <pre>{session.code}</pre>
+                  <small>
+                    {t(
+                      "Изолированный просмотр без управления",
+                      "Isolated read-only preview",
+                    )}
+                  </small>
+                </>
+              ) : (
+                <>
+                  <p>
+                    {t(
+                      "Выполните в локальном терминале.",
+                      "Run in a local terminal.",
+                    )}
+                  </p>
+                  <pre>panopticat pair {session.code}</pre>
+                  <small>
+                    {t(
+                      "Для просмотра без управления добавьте",
+                      "For read-only access append",
+                    )}{" "}
+                    --read
+                  </small>
+                </>
+              )}
             </>
           ) : (
             <p>{error || "Connecting…"}</p>
@@ -277,24 +318,73 @@ function App() {
       </main>
     );
   const now = Date.now() / 1000;
-  const { tasks, list, events } = filterData(
-    d,
+  const scope = scopes[page];
+  const q = queries[page] || "";
+  const search = (value: string) =>
+    setQueries((current) => ({ ...current, [page]: value }));
+  const searchLabels = [
+    t("Поиск задач", "Search tasks"),
+    t("Название, путь или профиль", "Name, path, or profile"),
+    t("Агент, сессия или инструмент", "Agent, session, or tool"),
+    t("Проект или узел графа", "Project or graph node"),
+    t("Поиск карточек", "Search cards"),
+    t("Поиск записей таймлайна", "Search timeline entries"),
+    t("Задача или ревизия", "Task or revision"),
+    "",
+    t("Тип события, агент или инструмент", "Event type, agent, or tool"),
+    "",
+  ];
+  const showTaskFilters = scope !== "projects" && scope !== "settings";
+  const showStatus = showTaskFilters && scope !== "events";
+  const { tasks, list, events } = filterData(d, {
+    scope,
     q,
     project,
     owner,
-    status,
+    status: showStatus ? status : "",
     hours,
     now,
-  );
+  });
   const selected = d.tasks.find((x) => x.task_id === id);
   const graphProjects = list.filter((x) => project || !x.archived);
+  const graphTasks = tasks.filter((x) =>
+    graphProjects.some((item) => item.id === x.project),
+  );
+  const gameProject =
+    scope === "projects" && project === "locomote"
+      ? list.find((item) => item.id === project && item.locomote)
+      : undefined;
   const resetFilters = () => {
-    filter("");
     search("");
-    agent("");
-    state("");
-    range(0);
+    if (scope === "projects") filter("");
+    if (showTaskFilters) {
+      filter("");
+      agent("");
+      state("");
+      range(0);
+    }
   };
+  const filterActive = !!(
+    q.trim() ||
+    (scope === "projects" && project) ||
+    (showTaskFilters && (owner || (showStatus && status) || project || hours))
+  );
+  const filterCounts =
+    scope === "projects"
+      ? t("Проекты", "Projects") + " · " + list.length
+      : scope === "events"
+        ? t("События в ленте", "Events in feed") + " · " + events.length
+        : scope === "graph"
+          ? t("Проекты", "Projects") +
+            " · " +
+            graphProjects.length +
+            "　" +
+            t("Задачи", "Tasks") +
+            " · " +
+            graphTasks.length
+          : scope === "agents" || scope === "quotas"
+            ? ""
+            : t("Задачи", "Tasks") + " · " + tasks.length;
   const jobStats = tasks.filter((x) => x.source === "worker");
   const p = { tasks, data: d, events, select, t, control, manage };
   const count = (...s: string[]) =>
@@ -432,38 +522,28 @@ function App() {
               {healthy ? t("Сервис активен", "Service online") : "STALE"}
             </span>
           </div>
-          <small>127.0.0.1 · 8765</small>
+          <small>
+            {location.hostname} · {location.port}
+          </small>
         </div>
       </aside>
       <main>
         <div className="top">
           <div className="row">
             <PanelsTopLeft size={17} />
-            <select
-              aria-label="Project"
+            <Picker
+              t={t}
+              label="Project"
               value={project}
-              onChange={(ev) => {
-                filter(ev.target.value);
+              onChange={(value) => {
+                filter(value);
                 search("");
               }}
-            >
-              <option value="">{t("Все проекты", "All projects")}</option>
-              {d.projects
-                .filter(
-                  (v) =>
-                    !q.trim() ||
-                    v.id === project ||
-                    list.some((y) => y.id === v.id),
-                )
-                .map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                    {d.projects.some((v) => v.name === x.name && v.id !== x.id)
-                      ? " · " + x.root
-                      : ""}
-                  </option>
-                ))}
-            </select>
+              options={[
+                { value: "", label: t("Все проекты", "All projects") },
+                ...projectOptions(d.projects),
+              ]}
+            />
           </div>
           <span className="spacer" />
           <span className="live">
@@ -518,69 +598,77 @@ function App() {
               {error}
             </div>
           )}
-          <div className="filters row">
-            <label className="row">
-              <Search size={16} />
-              <input
-                type="search"
-                aria-label="Search"
-                value={q}
-                placeholder={
-                  page === 8
-                    ? t("Поиск событий", "Search events")
-                    : t("Проект, путь или задача", "Project, path or task")
-                }
-                onChange={(ev) => search(ev.target.value)}
-              />
-            </label>
-            <select
-              aria-label="Agent"
-              value={owner}
-              onChange={(ev) => agent(ev.target.value)}
-            >
-              <option value="">{t("Все агенты", "All agents")}</option>
-              <option value="kimi">Kimi</option>
-              <option value="codex">Codex</option>
-              <option value="unassigned">
-                {t("Без исполнителя", "Unassigned")}
-              </option>
-            </select>
-            <select
-              aria-label="Status"
-              value={status}
-              onChange={(ev) => state(ev.target.value)}
-            >
-              <option value="">{t("Все статусы", "All states")}</option>
-              {[...new Set(d.tasks.map((x) => x.status))].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Time"
-              value={hours}
-              onChange={(ev) => range(+ev.target.value)}
-            >
-              <option value={0}>{t("Всё время", "All time")}</option>
-              <option value={1}>1 h</option>
-              <option value={24}>24 h</option>
-              <option value={168}>7 d</option>
-            </select>
-          </div>
-          {(q.trim() || owner || status || project || hours > 0) && (
+          {(searchLabels[page] || showTaskFilters) && (
+            <div className="filters row">
+              {searchLabels[page] && (
+                <label className="row">
+                  <Search size={16} />
+                  <input
+                    type="search"
+                    aria-label="Search"
+                    value={q}
+                    placeholder={searchLabels[page]}
+                    onChange={(ev) => search(ev.target.value)}
+                  />
+                </label>
+              )}
+              {showTaskFilters && (
+                <>
+                  <Picker
+                    t={t}
+                    label="Agent"
+                    value={owner}
+                    onChange={agent}
+                    options={[
+                      { value: "", label: t("Все агенты", "All agents") },
+                      { value: "kimi", label: "Kimi" },
+                      { value: "codex", label: "Codex" },
+                      ...(scope !== "agents" && scope !== "events"
+                        ? [
+                            {
+                              value: "unassigned",
+                              label: t("Без исполнителя", "Unassigned"),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                  {showStatus && (
+                    <Picker
+                      t={t}
+                      label="Status"
+                      value={status}
+                      onChange={state}
+                      options={[
+                        { value: "", label: t("Все статусы", "All states") },
+                        ...[...new Set(d.tasks.map((x) => x.status))].map(
+                          (s) => ({ value: s, label: s }),
+                        ),
+                      ]}
+                    />
+                  )}
+                  <Picker
+                    t={t}
+                    label="Time"
+                    value={hours}
+                    onChange={(value) => range(+value)}
+                    options={[
+                      { value: "0", label: t("Всё время", "All time") },
+                      { value: "1", label: "1 h" },
+                      { value: "24", label: "24 h" },
+                      { value: "168", label: "7 d" },
+                    ]}
+                  />
+                </>
+              )}
+            </div>
+          )}
+          {filterActive && (
             <div className="row wrap tools">
-              <span role="status">
-                {t("Проекты", "Projects")} · {list.length}　
-                {t("Задачи", "Tasks")} · {tasks.length}　
-                {t("События", "Events")} · {events.length}
-              </span>
+              {filterCounts && <span role="status">{filterCounts}</span>}
               <button onClick={resetFilters}>
                 {t("Сбросить фильтры", "Reset filters")}
               </button>
-              {page === 0 && q.trim() && list.length > 0 && (
-                <button onClick={() => show(1)}>
-                  {t("Показать проекты", "Show projects")}
-                </button>
-              )}
             </div>
           )}
           {page === 0 && (
@@ -676,12 +764,28 @@ function App() {
                   </small>
                 </div>
               )}
+              {gameProject && (
+                <Suspense
+                  fallback={
+                    <p role="status">
+                      {t("Загрузка LOCOMOTE…", "Loading LOCOMOTE…")}
+                    </p>
+                  }
+                >
+                  <Locomote project={gameProject} data={d} t={t} />
+                </Suspense>
+              )}
               {list.length ? (
                 <Projects
                   {...p}
                   list={list}
                   csrf={session?.csrf || ""}
                   refresh={refresh}
+                  openGame={() => {
+                    filter("locomote");
+                    search("");
+                    window.scrollTo(0, 0);
+                  }}
                 />
               ) : (
                 <Empty t={t} />
@@ -695,11 +799,7 @@ function App() {
                 <Graph
                   key={JSON.stringify([q, project, owner, status, hours])}
                   projects={graphProjects}
-                  tasks={tasks.filter(
-                    (x) =>
-                      project ||
-                      !d.projects.find((v) => v.id === x.project)?.archived,
-                  )}
+                  tasks={graphTasks}
                   select={select}
                   t={t}
                 />
@@ -709,20 +809,12 @@ function App() {
             ))}
           {page === 4 && <Board {...p} project={project} />}
           {page === 5 && <Timeline {...p} />}
-          {page === 6 && (
-            <TaskTable
-              {...p}
-              tasks={tasks.filter(
-                (x) =>
-                  x.kind === "task" &&
-                  (!["QUEUED", "RUNNING"].includes(x.status) || x.iterations),
-              )}
-            />
-          )}
+          {page === 6 && <TaskTable {...p} />}
           {page === 7 && (
             <>
               <div className="tiles">
                 <Quotas {...p} />
+                <CodexUsageCard usage={d.codex_usage} t={t} />
                 <section className="card pad">
                   <h3>{t("Выполнение", "Execution")}</h3>
                   <p>
@@ -760,7 +852,12 @@ function App() {
               <Trend {...p} />
             </>
           )}
-          {page === 8 && <Activity {...p} />}
+          {page === 8 && (
+            <div className="stack">
+              <CodexUsageCard usage={d.codex_usage} t={t} />
+              <Activity {...p} />
+            </div>
+          )}
           {page === 9 && (
             <div className="tiles">
               <section className="card pad settings">
@@ -787,33 +884,30 @@ function App() {
                 )}
                 <label>
                   {t("Лимит воркеров", "Worker limit")}
-                  <select
+                  <Picker
+                    t={t}
                     disabled={!manage}
                     value={c.parallel || d.max}
-                    onChange={(ev) => control("parallel", +ev.target.value)}
-                  >
-                    {Array.from({ length: d.max }, (_, i) => (
-                      <option key={i}>{i + 1}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => control("parallel", +v)}
+                    options={numbers(1, d.max)}
+                  />
                 </label>
                 <label>
                   {t("Режим", "Mode")}
-                  <select
+                  <Picker
+                    t={t}
                     disabled={!manage}
                     value={c.mode || d.mode}
-                    onChange={(ev) => control("mode", ev.target.value)}
-                  >
-                    {["SAFE", "BALANCED", "AGGRESSIVE"].map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => control("mode", v)}
+                    options={["SAFE", "BALANCED", "AGGRESSIVE"].map((k) => ({
+                      value: k,
+                      label: k,
+                    }))}
+                  />
                 </label>
-                {manage && (
-                  <button onClick={() => control("logout")}>
-                    {t("Отключить браузер", "Disconnect browser")}
-                  </button>
-                )}
+                <button onClick={() => control("logout")}>
+                  {t("Отключить браузер", "Disconnect browser")}
+                </button>
               </section>
               <section className="card pad settings">
                 <h3>{t("Уведомления", "Notifications")}</h3>

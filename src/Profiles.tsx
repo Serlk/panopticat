@@ -1,3 +1,4 @@
+import { Picker, numbers } from "./Picker";
 import { useEffect, useId, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { api, type Control, type Data, type Project, type T } from "./api";
@@ -660,66 +661,54 @@ function ProfileEditor({
                   <div className="row profile-toolbar">
                     <label>
                       {t("Шаблон", "Template")}
-                      <select
+                      <Picker
+                        t={t}
                         value={template ?? ""}
                         disabled={template === undefined || busy || stale}
-                        onChange={(event) => {
-                          const value = event.target.value;
+                        onChange={(value) => {
                           if (!profile.templates.includes(value)) return;
                           setTemplate(value);
                           revise(setSetting(draft, "project_type", value));
                           setProposal(undefined);
                         }}
-                      >
-                        <option value="" disabled>
-                          {t("Правится в TOML", "Edited in TOML")}
-                        </option>
-                        {profile.templates.map((key) => (
-                          <option key={key} value={key}>
-                            {label(key, t)}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          {
+                            value: "",
+                            label: t("Правится в TOML", "Edited in TOML"),
+                            disabled: true,
+                          },
+                          ...profile.templates.map((key) => ({
+                            value: key,
+                            label: label(key, t),
+                          })),
+                        ]}
+                      />
                     </label>
                     <label>
                       {t("Приоритет", "Priority")}
-                      <select
-                        disabled={template === undefined || busy || stale}
+                      <Picker
+                        t={t}
                         value={priority}
-                        onChange={(event) => {
-                          const value = Number(event.target.value);
-                          setPriority(value);
-                          revise(setSetting(draft, "priority", value));
+                        disabled={template === undefined || busy || stale}
+                        onChange={(v) => {
+                          setPriority(+v);
+                          revise(setSetting(draft, "priority", +v));
                         }}
-                      >
-                        {Array.from({ length: 11 }, (_, i) => i - 5).map(
-                          (value) => (
-                            <option key={value} value={value}>
-                              {value}
-                            </option>
-                          ),
-                        )}
-                      </select>
+                        options={numbers(-5, 5)}
+                      />
                     </label>
                     <label>
                       {t("Воркеры Kimi", "Kimi workers")}
-                      <select
-                        disabled={template === undefined || busy || stale}
+                      <Picker
+                        t={t}
                         value={workers}
-                        onChange={(event) => {
-                          const value = Number(event.target.value);
-                          setWorkers(value);
-                          revise(setSetting(draft, "max_kimi_workers", value));
+                        disabled={template === undefined || busy || stale}
+                        onChange={(v) => {
+                          setWorkers(+v);
+                          revise(setSetting(draft, "max_kimi_workers", +v));
                         }}
-                      >
-                        {Array.from({ length: data.max }, (_, i) => i + 1).map(
-                          (value) => (
-                            <option key={value} value={value}>
-                              {value}
-                            </option>
-                          ),
-                        )}
-                      </select>
+                        options={numbers(1, data.max)}
+                      />
                     </label>
                     <button
                       type="button"

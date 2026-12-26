@@ -1,3 +1,4 @@
+import { Picker, projectOptions, numbers } from "./Picker";
 import { useEffect, useState } from "react";
 import {
   Plus,
@@ -61,31 +62,47 @@ export function Board(p: Props & { project: string }) {
       })
       .sort((a, b) => b.priority - a.priority || b.updated - a.updated),
   }));
+  const eligible = data.projects.some(
+    (v) => !v.archived && (!p.project || v.id === p.project),
+  );
   return (
     <>
       <div className="row wrap tools">
-        {manage && (
-          <button
-            className="accent"
-            disabled={
-              !data.projects.some(
-                (v) => !v.archived && (!p.project || v.id === p.project),
-              )
-            }
-            onClick={() => show(true)}
-          >
-            <Plus size={16} />
-            {t("Новая задача", "New task")}
-          </button>
+        <button
+          className="accent"
+          disabled={!manage || !eligible}
+          onClick={() => show(true)}
+        >
+          <Plus size={16} />
+          {t("Новая задача", "New task")}
+        </button>
+        {!manage ? (
+          <>
+            <small>
+              {t(
+                "Только просмотр. Для создания карточек подключите браузер заново без --read.",
+                "Read only. To create cards, pair the browser again without --read.",
+              )}
+            </small>
+            <button onClick={() => control("logout")}>
+              {t("Подключить заново", "Pair again")}
+            </button>
+          </>
+        ) : !eligible ? (
+          <small>
+            {t(
+              "Выберите проект вне архива.",
+              "Select a project that is not archived.",
+            )}
+          </small>
+        ) : (
+          <small>
+            {t(
+              "Перетаскивайте ручные карточки. Запуск Kimi — отдельной кнопкой.",
+              "Drag manual cards. Starting Kimi requires a separate action.",
+            )}
+          </small>
         )}
-        <small>
-          {manage
-            ? t(
-                "Перетаскивайте ручные карточки. Запуск Kimi — отдельной кнопкой.",
-                "Drag manual cards. Starting Kimi requires a separate action.",
-              )
-            : t("Только просмотр", "Read only")}
-        </small>
       </div>
       <div className="row wrap lane-links">
         {grouped
@@ -145,6 +162,7 @@ export function Board(p: Props & { project: string }) {
                 return (
                   <button
                     className="card pad"
+                    id={"task-" + x.task_id}
                     key={x.task_id}
                     draggable={editable}
                     onDragStart={(e) => {
@@ -289,21 +307,17 @@ export function Editor(
               {!item && (
                 <label>
                   {t("Проект", "Project")}
-                  <select
+                  <Picker
+                    t={t}
                     value={id}
-                    onChange={(ev) => {
-                      project(ev.target.value);
+                    onChange={(value) => {
+                      project(value);
                       set({ ...draft, owner: "unassigned", milestone: null });
                     }}
-                  >
-                    {data.projects
-                      .filter((v) => !v.archived)
-                      .map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name} · {v.root}
-                        </option>
-                      ))}
-                  </select>
+                    options={projectOptions(
+                      data.projects.filter((v) => !v.archived),
+                    )}
+                  />
                 </label>
               )}
               <label>
@@ -319,17 +333,18 @@ export function Editor(
               {!!current?.milestones.length && (
                 <label>
                   {t("Этап проекта", "Milestone")}
-                  <select
+                  <Picker
+                    t={t}
                     value={draft.milestone || ""}
-                    onChange={(ev) =>
-                      set({ ...draft, milestone: ev.target.value || null })
-                    }
-                  >
-                    <option value="">—</option>
-                    {current.milestones.map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => set({ ...draft, milestone: v || null })}
+                    options={[
+                      { value: "", label: "—" },
+                      ...current.milestones.map((v) => ({
+                        value: v,
+                        label: v,
+                      })),
+                    ]}
+                  />
                 </label>
               )}
               <label>
@@ -346,56 +361,47 @@ export function Editor(
               <div className="row wrap">
                 <label>
                   {t("Исполнитель", "Assignee")}
-                  <select
+                  <Picker
+                    t={t}
                     value={draft.owner}
-                    onChange={(ev) => set({ ...draft, owner: ev.target.value })}
-                  >
-                    <option value="unassigned">
-                      {t("Не назначен", "Unassigned")}
-                    </option>
-                    <option value="codex">Codex</option>
-                    <option
-                      disabled={
-                        !current?.allowed || current.kimi_enabled === false
-                      }
-                      value="kimi"
-                    >
-                      Kimi{!current?.allowed ? " · WATCH" : ""}
-                    </option>
-                  </select>
+                    onChange={(owner) => set({ ...draft, owner })}
+                    options={[
+                      {
+                        value: "unassigned",
+                        label: t("Не назначен", "Unassigned"),
+                      },
+                      { value: "codex", label: "Codex" },
+                      {
+                        value: "kimi",
+                        label: current?.allowed ? "Kimi" : "Kimi · WATCH",
+                        disabled:
+                          !current?.allowed || current.kimi_enabled === false,
+                      },
+                    ]}
+                  />
                 </label>
                 <label>
                   {t("Стадия", "Stage")}
-                  <select
+                  <Picker
+                    t={t}
                     value={draft.status}
-                    onChange={(ev) =>
-                      set({ ...draft, status: ev.target.value })
-                    }
-                  >
-                    {lanes(t)
-                      .filter(([, s]) => movable.includes(s))
-                      .map(([n, s]) => (
-                        <option key={s} value={s}>
-                          {n}
-                        </option>
-                      ))}
-                    <option value="CANCELLED">
-                      {t("Отменено", "Cancelled")}
-                    </option>
-                  </select>
+                    onChange={(status) => set({ ...draft, status })}
+                    options={[
+                      ...lanes(t)
+                        .filter(([, s]) => movable.includes(s))
+                        .map(([label, value]) => ({ label, value })),
+                      { value: "CANCELLED", label: t("Отменено", "Cancelled") },
+                    ]}
+                  />
                 </label>
                 <label>
                   {t("Приоритет", "Priority")}
-                  <select
+                  <Picker
+                    t={t}
                     value={draft.priority}
-                    onChange={(ev) =>
-                      set({ ...draft, priority: +ev.target.value })
-                    }
-                  >
-                    {Array.from({ length: 11 }, (_, i) => (
-                      <option key={i}>{5 - i}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => set({ ...draft, priority: +v })}
+                    options={numbers(5, -5)}
+                  />
                 </label>
               </div>
               <small>
