@@ -1,0 +1,276 @@
+.memory-dialog.vm-dialog {
+  width: min(1090px, calc(100vw - 24px));
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+}
+.vm-dialog[open] > * {
+  flex-shrink: 0;
+}
+.vm-query,
+.vm-heading,
+.vm-tools,
+.vm-near,
+.vm-legend,
+.vm-caption,
+.vm-about {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vm-query {
+  flex-wrap: wrap;
+}
+.vm-query input,
+.vm-find input {
+  flex: 1;
+  min-width: 160px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 9px 12px;
+  color: var(--fg);
+}
+.vm-query button:first-of-type {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--bg);
+  font-weight: 600;
+}
+.vm-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.95fr) minmax(260px, 1fr);
+  gap: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.vm-stage,
+.vm-side {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  overflow: hidden;
+  background: var(--bg);
+  position: relative;
+}
+.vm-stage {
+  display: flex;
+  flex-direction: column;
+}
+.vm-heading,
+.vm-caption {
+  padding: 10px 14px;
+  justify-content: space-between;
+}
+.vm-heading span,
+.vm-side small,
+.vm-about,
+.vm-side code,
+.vm-caption code {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.vm-tools {
+  gap: 4px;
+}
+.vm-tools button,
+.vm-caption button,
+.vm-focus button {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.vm-caption {
+  border-top: 1px solid var(--line);
+  color: var(--accent);
+}
+.vm-plot {
+  position: relative;
+  flex: 1;
+  display: grid;
+  align-content: center;
+  border-top: 1px solid var(--line);
+  background: radial-gradient(
+    ellipse at 42% 42%,
+    color-mix(in srgb, var(--blue) 6%, var(--bg)),
+    var(--bg) 75%
+  );
+  overflow: hidden;
+}
+.vm-plot svg {
+  width: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.vm-plot svg:active {
+  cursor: grabbing;
+}
+.vm-grid line {
+  stroke: var(--line);
+  stroke-width: 0.7;
+  stroke-dasharray: 2 4;
+}
+.vm-dot {
+  cursor: pointer;
+  outline: none;
+}
+.vm-dot:focus-visible circle:first-of-type {
+  stroke: var(--fg);
+}
+.vm-rank {
+  font:
+    600 12px ui-monospace,
+    monospace;
+  paint-order: stroke;
+  stroke-width: 3;
+  stroke: var(--bg);
+}
+.vm-legend {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 4px 8px 10px;
+}
+.vm-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.vm-side {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+.vm-focus {
+  padding: 16px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 3px;
+}
+.vm-focus b {
+  font-size: 16px;
+}
+.vm-focus button {
+  justify-self: start;
+  margin-top: 5px;
+}
+.vm-near {
+  justify-content: space-between;
+  padding: 15px 15px 9px;
+}
+.vm-side .vm-match {
+  display: grid;
+  width: 100%;
+  gap: 10px;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: normal;
+  text-align: left;
+  border-radius: 0;
+  padding: 11px 14px;
+  flex: 1;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.vm-match small,
+.vm-match b,
+.vm-caption code,
+.vm-find button {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vm-match b {
+  font-weight: 550;
+}
+.vm-match span {
+  font:
+    600 13px ui-monospace,
+    monospace;
+}
+.vm-bar {
+  height: 3px;
+  background: var(--line);
+  margin-top: 7px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.vm-bar i {
+  display: block;
+  height: 100%;
+}
+.vm-side p {
+  padding: 14px;
+}
+.vm-find {
+  position: absolute;
+  bottom: 50px;
+  left: 8px;
+  right: 8px;
+  max-height: 66%;
+  overflow: auto;
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  background: var(--panel);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 24px var(--shadow);
+}
+.vm-find button {
+  display: block;
+  text-align: left;
+  font-size: 12px;
+}
+.vm-source.memory-results {
+  grid-column: 1/-1;
+  min-height: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.vm-body .vm-about {
+  display: flex;
+  grid-column: 1/-1;
+  align-items: baseline;
+  line-height: 1.55;
+  gap: 14px;
+}
+.vm-about strong {
+  white-space: nowrap;
+  color: var(--fg);
+}
+.rag-usage header button + button {
+  margin-left: 0;
+}
+@media (max-width: 780px) {
+  .vm-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vm-body .vm-about {
+    display: grid;
+    gap: 4px;
+  }
+  .vm-heading {
+    flex-wrap: wrap;
+  }
+  .vm-heading,
+  .vm-caption {
+    padding: 8px;
+  }
+  .vm-query input {
+    flex-basis: 100%;
+  }
+  .vm-match small,
+  .vm-caption code {
+    font-size: 11px;
+  }
+}

@@ -160,7 +160,7 @@ function App() {
   const [boardTurns, setBoardTurns] = useState(localStorage.boardTurns === "1");
   const [quick, quickCreate] = useState(false);
   const [more, setMore] = useState(false);
-  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState<boolean | "vectors">(false);
   const [attentionOpen, setAttentionOpen] = useState(false);
   const [scanning, scan] = useState(false),
     [scanCount, scanned] = useState<number>();
@@ -1415,7 +1415,11 @@ function App() {
           {page === 7 && (
             <>
               <div className="tiles">
-                <Quotas {...p} project={project} />
+                <Quotas
+                  {...p}
+                  project={project}
+                  openVectors={() => setMemoryOpen("vectors")}
+                />
                 <CodexUsageCard usage={d.codex_usage} t={t} />
                 <section className="card pad">
                   <h3>{t("Выполнение", "Execution")}</h3>
@@ -1635,6 +1639,7 @@ function App() {
       {memoryOpen && manage && (
         <Suspense fallback={null}>
           <Memory
+            initialMap={memoryOpen === "vectors"}
             key={tab.key + ":" + project}
             t={t}
             current={project}

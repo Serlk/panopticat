@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { BookOpen, Search, X, ArrowUpRight, Cpu } from "lucide-react";
 import { api, type Project, type T } from "./api";
 import { Picker, projectOptions } from "./Picker";
 import { useSnapshot } from "./centerApi";
 import "./memory.css";
+const VectorMap = lazy(() => import("./VectorMap"));
 
 type Power = { field: string; watts: number; metric_hp: number };
 type Quantity = { field: string; unit: string; value: number };
@@ -60,6 +61,7 @@ type Report = {
   untrusted_matches: Hit[];
 };
 type Props = {
+  initialMap?: boolean;
   projects: Project[];
   current: string;
   locked: boolean;
@@ -628,6 +630,7 @@ function LazySource(props: Parameters<typeof Source>[0]) {
 export default function Memory(props: Props) {
   const { t, projects, current, locked, close } = props;
   const [pid, set] = useState(current);
+  const [map, showMap] = useState(!!props.initialMap);
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -638,7 +641,7 @@ export default function Memory(props: Props) {
   return (
     <dialog
       ref={dialog}
-      className="memory-dialog"
+      className={"memory-dialog" + (map ? " vm-dialog" : "")}
       aria-label={t("Память проекта", "Project memory")}
       onCancel={close}
     >
@@ -666,12 +669,43 @@ export default function Memory(props: Props) {
           <X size={16} />
         </button>
       </div>
+      <div
+        className="memory-filters"
+        role="group"
+        aria-label={t("Представление", "View")}
+      >
+        <button aria-pressed={!map} onClick={() => showMap(false)}>
+          {t("Поиск", "Search")}
+        </button>
+        <button aria-pressed={map} onClick={() => showMap(true)}>
+          {t("Карта векторов", "Vector map")}
+        </button>
+      </div>
       {p && (p.memory_allowed ?? p.allowed) && !p.archived ? (
-        <Lookup
-          key={pid + ":" + p.revision + ":" + p.profile_version}
-          {...props}
-          pid={pid}
-        />
+        map ? (
+          <Suspense fallback={<small>…</small>}>
+            <VectorMap
+              key={pid + ":" + p.revision + ":" + p.profile_version}
+              pid={pid}
+              csrf={props.csrf}
+              t={t}
+              preview={(hit, rev) => (
+                <LazySource
+                  hit={{ ...hit, kind: "code", text: "", match: "map" }}
+                  pid={pid}
+                  rev={rev}
+                  t={t}
+                />
+              )}
+            />
+          </Suspense>
+        ) : (
+          <Lookup
+            key={pid + ":" + p.revision + ":" + p.profile_version}
+            {...props}
+            pid={pid}
+          />
+        )
       ) : (
         <p>
           {t(

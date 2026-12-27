@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Database, ChevronDown } from "lucide-react";
+import { Database, ChevronDown, ScatterChart } from "lucide-react";
 import type { Data, T } from "./api";
 import "./rag.css";
 
@@ -48,7 +48,9 @@ export function RagUsage({
   data,
   project,
   t,
+  openVectors,
 }: {
+  openVectors?: () => void;
   data: Data;
   project: string;
   t: T;
@@ -72,6 +74,12 @@ export function RagUsage({
       <header>
         <Database size={17} />
         <h3>{t("Память проектов и RAG", "Project memory and RAG")}</h3>
+        {openVectors && (
+          <button onClick={openVectors}>
+            <ScatterChart size={15} />
+            {t("Карта векторов", "Vector map")}
+          </button>
+        )}
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {t("Индекс проектов", "Project index")} · {projects.length}
           <ChevronDown size={14} />

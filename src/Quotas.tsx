@@ -102,7 +102,8 @@ export function Quotas({
   data,
   control,
   project,
-}: Props & { project?: string }) {
+  openVectors,
+}: Props & { project?: string; openVectors?: () => void }) {
   const { breaker, codex_limits: c, kimi_snapshot: k } = data;
   const [busy, set] = useState(false),
     [editing, edit] = useState(false);
@@ -139,7 +140,12 @@ export function Quotas({
   return (
     <>
       <ModelUsage data={data} project={project} t={t} />
-      <RagUsage data={data} project={project ?? ""} t={t} />
+      <RagUsage
+        openVectors={manage ? openVectors : undefined}
+        data={data}
+        project={project ?? ""}
+        t={t}
+      />
       <section className="card pad quota">
         <h3>Kimi Code</h3>
         <p>
