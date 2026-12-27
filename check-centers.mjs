@@ -33,6 +33,15 @@ try {
   }
 
   await page.locator(".advanced-toggle").click();
+  await visit("Квоты и расход");
+  const rag = page.locator(".rag-usage");
+  await rag.getByText("Память проектов и RAG").waitFor();
+  await rag.getByRole("button", { name: /Индекс проектов/ }).click();
+  await rag.getByText("Что дали подсказки агентам").click();
+  await rag.getByText(/Повторные чтения страниц/).waitFor();
+  await page.getByText("Учтено токенов", { exact: true }).waitFor();
+  await page.getByText("Как считается экономия", { exact: true }).click();
+  await page.getByText(/Сравниваем только положительно/).waitFor();
   await visit("Порядок");
   const order = page.locator(".order-center");
   await order.locator(".local-order").getByText("Локальный анализ").waitFor();
@@ -49,6 +58,122 @@ try {
   await memory.getByRole("button", { name: "Найти", exact: true }).click();
   await memory.locator("summary").filter({ hasText: "app.py" }).first().click();
   await memory.locator("pre").filter({ hasText: "def add" }).first().waitFor();
+  const route = "**/api/memory/demo";
+  await page.route(route, async (r) => {
+    assert.equal(r.request().postDataJSON().generate, true);
+    await r.fulfill({
+      json: {
+        project: "demo",
+        working: false,
+        mode: "TEXT",
+        revision: "a".repeat(40),
+        untrusted_matches: [],
+        answer: {
+          status: "ANSWER",
+          text: "<img src=x onerror=alert(1)>",
+          citations: [
+            { path: "app.py", line: 1, end_line: 1, quote: "def add" },
+          ],
+        },
+      },
+    });
+  });
+  await memory.getByRole("button", { name: "Спросить Strata" }).click();
+  await memory
+    .locator(".memory-answer")
+    .getByText("<img src=x onerror=alert(1)>")
+    .waitFor();
+  assert.equal(await memory.locator(".memory-answer img").count(), 0);
+  await memory.locator(".memory-answer summary").click();
+  await memory.locator("blockquote").getByText("def add").waitFor();
+  await page.unroute(route);
+  await page.route(route, async (r) => {
+    assert.equal(r.request().postDataJSON().auto_answer, true);
+    await r.fulfill({
+      json: {
+        project: "demo",
+        working: false,
+        mode: "NPU",
+        revision: "a".repeat(40),
+        local_source: true,
+        route: { strata: "SKIPPED", result: "EXTRACT" },
+        untrusted_matches: [],
+        answer: {
+          status: "EXTRACT",
+          citations: ["Motor A", "Motor B"].map((quote, i) => ({
+            quote,
+            path: "local.md",
+            line: i + 1,
+            end_line: i + 1,
+          })),
+        },
+      },
+    });
+  });
+  await memory.getByRole("searchbox").fill("какие двигатели у обеих машин?");
+  await memory.getByRole("searchbox").press("Enter");
+  await memory.getByText("Данные из таблицы").waitFor();
+  await memory.getByText("Strata · без вызова").waitFor();
+  await memory.getByText("Текст + NPU").waitFor();
+  assert.deepEqual(await memory.locator(".memory-answer p").allTextContents(), [
+    "Motor A",
+    "Motor B",
+  ]);
+  assert.equal(await memory.locator(".memory-answer summary").count(), 0);
+  await page.unroute(route);
+  await page.route(route, async (r) => {
+    await r.fulfill({
+      json: {
+        project: "demo",
+        working: false,
+        mode: "TEXT",
+        revision: "a".repeat(40),
+        route: { strata: "SKIPPED", result: "LIST" },
+        untrusted_matches: [
+          { kind: "doc", text: "irrelevant duplicate", match: "text" },
+        ],
+        answer: {
+          status: "LIST",
+          ...(r.request().postDataJSON().query.startsWith("сколько")
+            ? { count: 11, partial: true }
+            : {}),
+          more: true,
+          citations: ["Export", "<img src=x onerror=alert(1)>"].map(
+            (quote, i) => ({
+              quote,
+              path: "app.py",
+              line: i + 1,
+              end_line: i + 1,
+            }),
+          ),
+        },
+      },
+    });
+  });
+  await memory.getByRole("searchbox").fill("перечисли модули");
+  await memory.getByRole("searchbox").press("Enter");
+  await memory.getByText("В найденных источниках").waitFor();
+  await memory.getByText(/Показана часть списка/).waitFor();
+  assert.equal(await memory.locator(".memory-answer summary").count(), 2);
+  assert.equal(await memory.locator(".memory-answer img").count(), 0);
+  assert.equal(await memory.getByText("irrelevant duplicate").count(), 0);
+  await memory.getByRole("searchbox").fill("сколько модулей?");
+  await memory.getByRole("searchbox").press("Enter");
+  await memory
+    .getByText("Разных названий в источниках — не менее 11")
+    .waitFor();
+  assert.equal(await memory.locator(".memory-answer summary").count(), 2);
+  await page.unroute(route);
+  await memory.getByLabel(/Автоответы Strata/).uncheck();
+  await memory.getByRole("searchbox").fill("сколько сил в кедре");
+  await memory.getByRole("button", { name: "Найти", exact: true }).click();
+  await memory.getByRole("button", { name: "Проверить рабочую копию" }).click();
+  await memory.getByText("176,8 л. с.").waitFor();
+  await memory.locator("summary").filter({ hasText: "app.py" }).first().click();
+  await memory.locator("pre").filter({ hasText: "130000" }).first().waitFor();
+  await memory.getByRole("searchbox").fill("какой момент у кедра");
+  await memory.getByRole("button", { name: "Найти", exact: true }).click();
+  await memory.getByText("245 Н·м").waitFor();
   await memory.getByRole("button", { name: "Закрыть", exact: true }).click();
   await memory.waitFor({ state: "detached" });
   await order.locator(".local-order summary").click();

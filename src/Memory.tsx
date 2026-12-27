@@ -5,18 +5,51 @@ import { Picker, projectOptions } from "./Picker";
 import { useSnapshot } from "./centerApi";
 import "./memory.css";
 
+type Power = { field: string; watts: number; metric_hp: number };
+type Quantity = { field: string; unit: string; value: number };
 type Hit = {
+  local_digest?: string;
+  linked?: boolean;
+  quantity?: Quantity;
+  suggestion?: Power | Quantity;
+  power?: Power;
+  excerpt?: string;
   kind: string;
   text: string;
   path?: string;
   line?: number;
+  end_line?: number;
   task?: string;
   commit?: string;
   scope?: string;
   match: string;
   status?: string;
 };
+type Answer = {
+  status:
+    | "ANSWER"
+    | "LIST"
+    | "EXTRACT"
+    | "INSUFFICIENT"
+    | "UNVERIFIED"
+    | "OFFLINE"
+    | "DENIED";
+  more?: boolean;
+  count?: number;
+  partial?: boolean;
+  text?: string;
+  citations?: { path: string; line: number; end_line: number; quote: string }[];
+};
 type Report = {
+  local_source?: boolean;
+  local_stale?: boolean;
+  route?: {
+    strata: "SKIPPED" | "OFFLINE" | "ATTEMPTED" | "REPLIED" | "DENIED";
+    result: string;
+  };
+  answer?: Answer;
+  working: boolean;
+  power_query: boolean;
   project: string;
   revision: string;
   mode: string;
@@ -35,6 +68,39 @@ type Props = {
   close: () => void;
   select: (project: string, id: string) => void;
 };
+function Measurement({ hit, t }: { hit: Hit; t: T }) {
+  const fact = hit.power ?? hit.quantity ?? hit.suggestion;
+  if (!fact) return null;
+  const lang = t("ru-RU", "en-US");
+  return (
+    <div className="memory-power">
+      {hit.suggestion && (
+        <small>{t("Возможное совпадение", "Possible match")}</small>
+      )}
+      {"metric_hp" in fact ? (
+        <>
+          <strong>
+            {fact.metric_hp.toLocaleString(lang)} {t("л. с.", "metric hp")}
+          </strong>
+          <span>
+            {(fact.watts / 1000).toLocaleString(lang, {
+              maximumFractionDigits: 6,
+            })}{" "}
+            {t("кВт", "kW")}
+          </span>
+        </>
+      ) : (
+        <strong>
+          {fact.value.toLocaleString(lang, { maximumFractionDigits: 6 })}{" "}
+          {fact.unit}
+        </strong>
+      )}
+      <small>
+        <code>{fact.field}</code>
+      </small>
+    </div>
+  );
+}
 function Source({
   pid,
   rev,
@@ -75,7 +141,7 @@ function Source({
     <pre>
       {preview.data?.content
         ?.split("\n")
-        .slice(start, line + 7)
+        .slice(start, (hit.end_line || line) + 7)
         .map((s, i) => (
           <span key={i} className={start + i + 1 === line ? "focus-line" : ""}>
             {start + i + 1} {s.slice(0, 320)}
@@ -86,10 +152,116 @@ function Source({
   );
 }
 
+function Grounded({ data, t }: { data: Report; t: T }) {
+  const answer = data.answer;
+  if (!answer) return null;
+  const notices = {
+    DENIED: t(
+      "У Strata нет доступа к проекту.",
+      "Strata has no project grant.",
+    ),
+    OFFLINE: t(
+      "Strata недоступна или занята. Ниже локальные совпадения.",
+      "Strata unavailable or busy. Showing local matches.",
+    ),
+    UNVERIFIED: t(
+      "Не удалось проверить цитаты или числа. Ответ скрыт.",
+      "Quotes or numbers could not be verified. Answer withheld.",
+    ),
+    INSUFFICIENT: t(
+      "В найденных источниках недостаточно данных для ответа.",
+      "Insufficient evidence in the retrieved sources.",
+    ),
+  };
+  if (answer.status === "LIST" || answer.status === "EXTRACT")
+    return (
+      <section className="memory-answer">
+        <strong>
+          {answer.status === "LIST" && answer.count !== undefined
+            ? answer.text ||
+              t("Разных названий в источниках", "Distinct names in sources") +
+                " — " +
+                (answer.partial ? t("не менее ", "at least ") : "") +
+                answer.count
+            : answer.status === "LIST"
+              ? t("В найденных источниках", "In the retrieved sources")
+              : t("Данные из таблицы", "Table entries")}
+        </strong>
+        {answer.more && (
+          <small>
+            {t(
+              "Показана часть списка. Уточните запрос.",
+              "Partial list. Narrow your search.",
+            )}
+          </small>
+        )}
+        {answer.citations?.map((c, i) =>
+          answer.status === "LIST" && !data.working && !data.local_source ? (
+            <details key={i}>
+              <summary>
+                {c.quote}{" "}
+                <small>
+                  {c.path} · {c.line}
+                </small>
+              </summary>
+              <LazySource
+                pid={data.project}
+                rev={data.revision}
+                hit={{ ...c, text: c.quote, kind: "doc", match: "citation" }}
+                t={t}
+              />
+            </details>
+          ) : (
+            <div key={i}>
+              <p>{c.quote}</p>
+              <small>
+                {c.path} · {c.line}
+              </small>
+            </div>
+          ),
+        )}
+      </section>
+    );
+  if (answer.status !== "ANSWER")
+    return <p className="memory-notice">{notices[answer.status]}</p>;
+  return (
+    <section className="memory-answer">
+      <strong>
+        {t("Ответ по источникам", "Answer from sources")} · Strata
+      </strong>
+      <p>{answer.text}</p>
+      <small>
+        {t(
+          "Сверены цитаты. Проверьте вывод модели.",
+          "Quotes matched. Verify the interpretation.",
+        )}
+      </small>
+      {answer.citations?.map((c, i) => (
+        <details key={i}>
+          <summary>
+            {c.path} · {c.line}
+            {c.end_line > c.line ? "–" + c.end_line : ""}
+          </summary>
+          <blockquote>{c.quote}</blockquote>
+          <LazySource
+            pid={data.project}
+            rev={data.revision}
+            hit={{ ...c, text: c.quote, kind: "code", match: "citation" }}
+            t={t}
+          />
+        </details>
+      ))}
+    </section>
+  );
+}
+
 function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
   const [query, setQuery] = useState(""),
     [action, setAction] = useState("search"),
     [agent, setAgent] = useState("codex");
+  const [generating, generateNow] = useState(false);
+  const [automatic, setAutomatic] = useState(true);
+  const [working, setWorking] = useState(false);
   const [data, setData] = useState<Report>(),
     [pending, wait] = useState(false),
     [error, fail] = useState(false);
@@ -119,20 +291,38 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
     skill: t("Навык", "Skill"),
     commit: t("Коммит", "Commit"),
   };
-  async function run(semantic: boolean) {
+  async function run(semantic: boolean, local = working, generate = false) {
     if (!query.trim() || pending) return;
     reset();
     const c = new AbortController();
     controller.current = c;
+    generateNow(generate);
     wait(true);
     try {
       const r = await api<Report>(
         "memory/" + encodeURIComponent(pid),
-        { query: query.trim(), action, agent, semantic, limit: 12 },
+        {
+          query: query.trim(),
+          action,
+          agent,
+          semantic,
+          generate,
+          auto_answer:
+            automatic &&
+            !generate &&
+            !semantic &&
+            !local &&
+            action === "search",
+          working: local,
+          limit: 12,
+        },
         csrf,
         c.signal,
       );
-      if (!c.signal.aborted && r.project === pid) setData(r);
+      if (!c.signal.aborted && r.project === pid) {
+        if (Boolean(r.working) !== local) fail(true);
+        else setData(r);
+      }
     } catch {
       if (!c.signal.aborted) fail(true);
     } finally {
@@ -173,7 +363,32 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
           <Cpu size={15} />
           {t("По смыслу", "Semantic")}
         </button>
+        {action === "search" && !working && (
+          <button
+            type="button"
+            disabled={pending || !query.trim()}
+            onClick={() => void run(true, false, true)}
+          >
+            {t("Спросить Strata", "Ask Strata")}
+          </button>
+        )}
       </form>
+      {action === "search" && !working && (
+        <label className="memory-local">
+          <input
+            type="checkbox"
+            checked={automatic}
+            onChange={(ev) => {
+              setAutomatic(ev.target.checked);
+              reset();
+            }}
+          />
+          {t(
+            "Автоответы Strata по разрешённым файлам HEAD",
+            "Automatic Strata answers from permitted HEAD files",
+          )}
+        </label>
+      )}
       <div className="memory-filters">
         {filters.map(([v, label]) => (
           <button
@@ -182,6 +397,7 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
             aria-pressed={action === v}
             onClick={() => {
               reset();
+              setWorking(false);
               setAction(v);
             }}
           >
@@ -202,10 +418,31 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
           label={t("Навыки агента", "Agent skills")}
         />
       </div>
+      {(action === "search" || action === "context") && (
+        <label className="memory-local">
+          <input
+            type="checkbox"
+            checked={working}
+            onChange={(e) => {
+              reset();
+              setWorking(e.target.checked);
+            }}
+          />
+          {t(
+            "Рабочая копия · файлы из HEAD с локальными правками",
+            "Working copy · HEAD files with local edits",
+          )}
+        </label>
+      )}
       <div role="status" className="memory-state">
         {pending ? (
           <>
-            {t("Поиск по локальному снимку…", "Searching local snapshot…")}
+            {generating
+              ? t(
+                  "Ищу источники и жду Strata…",
+                  "Retrieving sources and waiting for Strata…",
+                )
+              : t("Поиск по локальному снимку…", "Searching local snapshot…")}
             <button type="button" onClick={reset}>
               {t("Отменить", "Cancel")}
             </button>
@@ -217,7 +454,12 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
           )
         ) : data ? (
           <>
-            <code>{data.revision.slice(0, 10)}</code>
+            <code>
+              {data.local_source && !data.working
+                ? t("Локальный документ", "Local document")
+                : (data.working ? t("Правки поверх ", "Edits on ") : "HEAD ") +
+                  data.revision.slice(0, 10)}
+            </code>
             <span>
               {data.mode === "NPU"
                 ? t("Текст + NPU", "Text + NPU")
@@ -230,6 +472,28 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
                       )
                     : t("Текстовый поиск", "Text search")}
             </span>
+            {data.route && (
+              <span>
+                Strata ·{" "}
+                {
+                  {
+                    SKIPPED: t("без вызова", "not called"),
+                    OFFLINE: t("недоступна", "unavailable"),
+                    DENIED: t("нет допуска", "not permitted"),
+                    ATTEMPTED: t("попытка без ответа", "attempted, no reply"),
+                    REPLIED: t("ответ получен", "replied"),
+                  }[data.route.strata]
+                }
+              </span>
+            )}
+            {data.local_stale && (
+              <span role="alert">
+                {t(
+                  "Закреплённый документ изменён или недоступен",
+                  "Pinned document changed or unavailable",
+                )}
+              </span>
+            )}
             <span>
               {t("Векторы", "Vectors")} {data.indexed}/{data.total}
             </span>
@@ -242,61 +506,108 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
               </span>
             )}
           </>
+        ) : working ? (
+          t(
+            "Только локальные файлы. Новые пути только по закреплённому снимку. Без облака и сохранения векторов.",
+            "Local files only. New paths require a pinned snapshot. No cloud or vector storage.",
+          )
         ) : (
           t(
-            "Enter ищет по тексту. Поиск по смыслу использует локальный NPU. Без облака.",
-            "Enter searches text. Semantic search uses the local NPU. No cloud calls.",
+            "Enter распознаёт вопросы. «По смыслу» использует локальный NPU без Strata.",
+            "Enter recognizes questions. Semantic uses the local NPU without Strata.",
           )
         )}
       </div>
       {data && (
         <div className="memory-results">
-          {!data.untrusted_matches.length && (
-            <p>
-              {t(
-                "В текущей выборке совпадений нет.",
-                "No matches in this sample.",
-              )}
-            </p>
-          )}
-          {data.untrusted_matches.map((hit, i) => (
-            <article key={i}>
-              <div className="row wrap">
-                <b>{types[hit.kind]}</b>
-                <small>
-                  {hit.scope || hit.status || hit.commit?.slice(0, 10)}
-                </small>
-                <span className="spacer" />
-                <small>
-                  {hit.match === "text"
-                    ? t("Текст", "Text")
-                    : hit.match === "both"
-                      ? t("Текст и смысл", "Text and meaning")
-                      : t("Смысл", "Meaning")}
-                </small>
-              </div>
-              <p>{hit.text}</p>
-              {hit.task && (
+          <Grounded data={data} t={t} />
+          {data.power_query && !data.untrusted_matches.some((h) => h.power) && (
+            <div className="memory-notice">
+              <p>
+                {t(
+                  "В выборке нет явного значения мощности для этого запроса.",
+                  "No explicit power value found for this query in the sample.",
+                )}
+              </p>
+              {!working && (action === "search" || action === "context") && (
                 <button
                   type="button"
                   onClick={() => {
-                    close();
-                    select(pid, hit.task!);
+                    setWorking(true);
+                    void run(false, true);
                   }}
                 >
-                  {t("Открыть задачу", "Open task")} <ArrowUpRight size={14} />
+                  {t("Проверить рабочую копию", "Check working copy")}
                 </button>
               )}
-              {hit.path && (
-                <details>
-                  <summary>
-                    {hit.path} · {hit.line}
-                  </summary>
-                  <LazySource hit={hit} pid={pid} rev={data.revision} t={t} />
-                </details>
-              )}
-            </article>
-          ))}
+            </div>
+          )}
+          {!data.answer &&
+            !data.power_query &&
+            !data.untrusted_matches.length && (
+              <p>
+                {t(
+                  "В текущей выборке совпадений нет.",
+                  "No matches in this sample.",
+                )}
+              </p>
+            )}
+          {data.answer?.status !== "LIST" &&
+            data.untrusted_matches.map((hit, i) => (
+              <article key={i}>
+                <div className="row wrap">
+                  <b>{types[hit.kind]}</b>
+                  <small>
+                    {hit.scope || hit.status || hit.commit?.slice(0, 10)}
+                  </small>
+                  <span className="spacer" />
+                  <small>
+                    {hit.match === "text"
+                      ? t("Текст", "Text")
+                      : hit.match === "both"
+                        ? t("Текст и смысл", "Text and meaning")
+                        : t("Смысл", "Meaning")}
+                  </small>
+                </div>
+                <Measurement hit={hit} t={t} />
+                <p>{hit.text}</p>
+                {hit.task && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      select(pid, hit.task!);
+                    }}
+                  >
+                    {t("Открыть задачу", "Open task")}{" "}
+                    <ArrowUpRight size={14} />
+                  </button>
+                )}
+                {hit.path && (
+                  <details>
+                    <summary>
+                      {hit.path} · {hit.line}{" "}
+                      {hit.local_digest &&
+                        " · SHA-256 " + hit.local_digest.slice(0, 10)}{" "}
+                      {hit.linked && t(" · по связи ID", " · ID link")}
+                      {hit.end_line && hit.end_line !== hit.line
+                        ? "–" + hit.end_line
+                        : ""}
+                    </summary>
+                    {data.working || hit.local_digest ? (
+                      <pre>{hit.excerpt || hit.text}</pre>
+                    ) : (
+                      <LazySource
+                        hit={hit}
+                        pid={pid}
+                        rev={data.revision}
+                        t={t}
+                      />
+                    )}
+                  </details>
+                )}
+              </article>
+            ))}
         </div>
       )}
     </>

@@ -1,0 +1,31 @@
+.token-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.token-summary > div {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line);
+  padding: 14px;
+  border-radius: 10px;
+}
+.token-summary strong {
+  font-size: 1.28rem;
+  overflow-wrap: anywhere;
+}
+.model-usage details {
+  margin: 14px 0;
+  max-width: 95ch;
+  line-height: 1.5;
+}
+.model-usage summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.model-usage td {
+  font-variant-numeric: tabular-nums;
+}

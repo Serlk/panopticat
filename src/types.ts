@@ -10,6 +10,7 @@ export type ProviderAttempt = {
 export type Task = {
   rating?: number | null;
   result_stamp?: string;
+  assessment?: string;
   task_id: string;
   project: string;
   title: string;

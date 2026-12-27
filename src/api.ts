@@ -54,7 +54,9 @@ export type CodexUsage = {
 };
 export type Data = {
   supervision?: import("./Supervisor").Supervision;
+  worker_comparison?: import("./ModelUsage").Comparison[];
   model_usage?: import("./ModelUsage").ModelUsageRow[];
+  rag_usage?: import("./RagUsage").RagRow[];
   codex_usage?: CodexUsage;
   strata?: {
     node?: import("./providerModel").StrataNode | null;

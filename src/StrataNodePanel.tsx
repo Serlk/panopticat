@@ -28,7 +28,7 @@ export function StrataNodePanel({
   const modes: Record<StrataMode, string> = {
     ai: t("ИИ", "AI"),
     gaming: t("Игровой режим", "Gaming"),
-    standby: t("Выгрузить", "Unload"),
+    standby: t("Выгрузить до запроса", "Unload until request"),
     auto: t("Авто 15 мин", "Auto 15 min"),
   };
   const reasons: Record<string, string> = {
@@ -46,10 +46,17 @@ export function StrataNodePanel({
       "Готовность модели не подтверждена",
       "Model readiness not verified",
     ),
-    PROFILE_UNSUPPORTED: t("Нужен профиль compact 32K", "Requires compact 32K"),
+    PROFILE_UNSUPPORTED: t(
+      "Нужен профиль compact или auto 32K",
+      "Requires compact or auto 32K",
+    ),
+    STANDBY: t(
+      "Модель выгружена до следующего рабочего запроса.",
+      "Unloaded until the next eligible job.",
+    ),
     AUTO_SLEEP: t(
-      "Автовыгрузка. Пробуждение требует общей аренды.",
-      "Auto sleep. Waking requires a shared lease.",
+      "Модель выгружена автоматически. Загрузка при запуске задачи.",
+      "Auto sleep. Loads on the next eligible job.",
     ),
     MODE_UNKNOWN: t("Нет свежей телеметрии", "No recent telemetry"),
     offline: t("Нет связи с контроллером", "Controller unreachable"),

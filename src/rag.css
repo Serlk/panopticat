@@ -1,0 +1,73 @@
+.rag-usage {
+  grid-column: 1/-1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rag-usage header,
+.rag-sources,
+.rag-usage header button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rag-usage header > svg,
+.rag-usage summary {
+  color: var(--accent);
+}
+.rag-usage header h3 {
+  margin: 0;
+}
+.rag-usage header button {
+  margin-left: auto;
+}
+.rag-usage button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.rag-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  gap: 16px;
+  margin: 18px 0;
+}
+.rag-summary > div {
+  display: grid;
+  gap: 5px;
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+}
+.rag-summary strong {
+  font-size: 1.26rem;
+}
+.rag-usage small,
+.rag-sources,
+.rag-usage details p {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.rag-sources {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  gap: 8px 18px;
+  font-size: 13px;
+}
+.rag-sources b {
+  color: var(--accent);
+}
+.rag-usage details {
+  margin-top: 12px;
+  max-width: 95ch;
+}
+.rag-usage summary {
+  cursor: pointer;
+}
+.rag-usage .scroll {
+  max-height: 300px;
+  margin-bottom: 12px;
+}
+.rag-usage table {
+  width: 100%;
+}
+.rag-usage th {
+  text-align: left;
+}

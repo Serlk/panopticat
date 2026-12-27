@@ -3,6 +3,7 @@ import { ExternalLink, RefreshCw } from "lucide-react";
 import { duration, type T } from "./api";
 import { Badge, type Props } from "./views";
 import { ModelUsage } from "./ModelUsage";
+import { RagUsage } from "./RagUsage";
 
 const date = (s: number, t: T) =>
   new Date(s * 1000).toLocaleString(t("ru-RU", "en-GB"), {
@@ -121,6 +122,16 @@ export function Quotas({
       interval / 60 +
       t(" мин", " min")
     : t("Ручное обновление", "Manual refresh");
+  const workers = (data.model_usage ?? []).filter(
+    (r) => r.source === "worker" && (!project || r.project_id === project),
+  );
+  const recent = (name: string) =>
+    workers
+      .filter((r) => r.provider === name)
+      .reduce((sum, r) => sum + (r.recent_attempts ?? 0), 0);
+  const lastKimi = workers
+    .filter((r) => r.provider === "kimi")
+    .reduce((last, r) => Math.max(last, r.last_attempt ?? 0), 0);
   const blocked =
     data.controls.force_codex ||
     data.controls.pause_kimi ||
@@ -128,8 +139,26 @@ export function Quotas({
   return (
     <>
       <ModelUsage data={data} project={project} t={t} />
+      <RagUsage data={data} project={project ?? ""} t={t} />
       <section className="card pad quota">
         <h3>Kimi Code</h3>
+        <p>
+          {t("Запуски воркеров за 5 ч", "Worker attempts in 5 h")} ·{" "}
+          {project || t("все проекты", "all projects")}
+          <br />
+          Kimi {recent("kimi")} · Codex {recent("codex")} · Strata{" "}
+          {recent("strata")}
+        </p>
+        <small>
+          {t("Последний запуск Kimi", "Last Kimi attempt")} ·{" "}
+          {lastKimi ? date(lastKimi, t) : "—"}
+        </small>
+        <small>
+          {t(
+            "Включая неудачные попытки. Чаты не учтены. Лимиты общие для подписки.",
+            "Includes failed attempts. Excludes chats. Quotas are subscription-wide.",
+          )}
+        </small>
         <div className="row wrap">
           <Badge s={breaker.state} />
           {blocked

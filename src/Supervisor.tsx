@@ -19,6 +19,7 @@ export type Supervision = {
     status: string;
     at: number;
     stale: boolean;
+    analysis?: boolean;
   }[];
   samples: {
     project: string;
@@ -40,8 +41,6 @@ export function Supervisor({
   query,
   t,
   select,
-  manage,
-  control,
   compact,
 }: {
   data: Data;
@@ -72,7 +71,9 @@ export function Supervisor({
       : Date.now() / 1000 - s.last > s.period * 3
         ? t("Нет свежих данных", "Stale")
         : live
-          ? t("Codex проверяет изменения", "Codex reviewing changes")
+          ? live.analysis
+            ? t("Codex проверяет анализ", "Codex reviewing analysis")
+            : t("Codex проверяет изменения", "Codex reviewing changes")
           : data.controls.paused
             ? t("Очередь на паузе", "Queue paused")
             : latest
@@ -132,8 +133,8 @@ export function Supervisor({
             </button>
           ) : (
             t(
-              "Оркестратор следит за очередью. Codex подключается к ревью новых изменений Kimi. Правки на доске подтверждаете вы.",
-              "The service watches the queue. Codex reviews new Kimi changes. You confirm board edits.",
+              "Оркестратор следит за очередью. Codex проверяет изменения Kimi и отчёты других агентов при наличии доступа. Правки на доске подтверждаете вы.",
+              "The service watches the queue. Codex reviews Kimi changes and eligible reports by other agents. You confirm board edits.",
             )
           )}
         </p>
@@ -233,8 +234,8 @@ export function Supervisor({
         </p>
         <p>
           {t(
-            "Успех кода требует интеграции с независимым ревью и тестами с первого раза. Отказ, доработка или откат снижают оценку. Замечание ISSUES от Codex приостанавливает повышение приоритета до решения. Анализ оцениваете вы. Strata может начать с пробного чтения 1–2 файлов. Оцените результат перед следующей пробой той же категории.",
-            "Successful code needs integration, independent review and first-pass tests. Rejection, rework or rollback count against it. Codex ISSUES is provisional pending a decision. You rate analyses. Strata can start with a trial reading 1–2 files. Rate it before another trial in the same category.",
+            "Успех кода требует интеграции с независимым ревью и тестами с первого раза. Отказ, доработка или откат снижают оценку. Замечание ISSUES от Codex приостанавливает повышение приоритета до решения. Codex автоматически проверяет анализ по исходным файлам. Локальные отчёты остаются на устройстве. Без подтверждения оценка не учитывается.",
+            "Successful code needs integration, independent review and first-pass tests. Rejection, rework or rollback count against it. Codex ISSUES is provisional pending a decision. Codex checks analyses against their source files. Local-only reports stay on the device. Unverified results do not affect scoring.",
           )}
         </p>
         {samples.length ? (
@@ -299,32 +300,68 @@ export function Supervisor({
       {rated.length > 0 && (
         <details>
           <summary>
-            {t("Оценить результаты анализа", "Rate analysis results")} ·{" "}
-            {rated.filter((x) => !x.rating).length}
+            {t("Проверка анализа · Codex", "Analysis review · Codex")} ·{" "}
+            {rated.filter((x) => x.assessment === "CODEX").length}/
+            {rated.length}
           </summary>
-          {rated.map((x) => (
-            <div className="super-line" key={x.task_id}>
-              <button onClick={() => select(x.task_id)}>
-                {title(x.project)} · {x.owner} · {x.title}
-              </button>
-              <span className="spacer" />
-              {[1, -1].map((n) => (
-                <button
-                  key={n}
-                  disabled={!manage}
-                  aria-pressed={x.rating === n}
-                  onClick={() =>
-                    control("operator_rating", n, x.task_id, {
-                      result_stamp: x.result_stamp,
-                    })
-                  }
-                >
-                  {n === 1 ? t("Полезно", "Useful") : t("Ошибки", "Needs work")}
+          <p>
+            {t(
+              "Счётчик показывает число оценок Codex среди всех отчётов. Проверка расходует квоту Codex и не даёт разрешения на интеграцию.",
+              "The counter shows Codex ratings out of all reports. Review uses Codex quota and never grants integration approval.",
+            )}
+          </p>
+          {rated.map((x) => {
+            const report = reports.find(
+              (r) => r.analysis && r.source === x.task_id && !r.stale,
+            );
+            const review =
+              report && data.tasks.find((row) => row.task_id === report.task);
+            const reason = x.rating
+              ? (x.assessment === "OPERATOR"
+                  ? t("Ранее оценено вручную", "Prior operator rating")
+                  : "Codex") +
+                " · " +
+                (x.rating === 1
+                  ? t("Подтверждено", "Verified")
+                  : t("Есть замечания", "Issues found"))
+              : x.assessment === "LOCAL"
+                ? t(
+                    "Только локально · нет доступа Codex",
+                    "Local only · no Codex access",
+                  )
+                : x.assessment === "SELF"
+                  ? t(
+                      "Codex участвовал · нет независимой оценки",
+                      "Codex participated · no independent rating",
+                    )
+                  : x.assessment === "UNSUPPORTED"
+                    ? t(
+                        "Нет проверяемого набора файлов",
+                        "No verifiable file set",
+                      )
+                    : !s.enabled
+                      ? t("Автопроверка отключена", "Review disabled")
+                      : report
+                        ? "Codex · " + report.status
+                        : t(
+                            "Нет оценки · нужны доступ, слот и актуальный снимок",
+                            "Unrated · requires access, capacity and a current snapshot",
+                          );
+            return (
+              <div className="super-line" key={x.task_id}>
+                <button onClick={() => select(x.task_id)}>
+                  {title(x.project)} · {x.owner} · {x.title}
                 </button>
-              ))}
-              <small>{x.summary}</small>
-            </div>
-          ))}
+                <span className="spacer" />
+                {report ? (
+                  <button onClick={() => select(report.task)}>{reason}</button>
+                ) : (
+                  <span>{reason}</span>
+                )}
+                <small>{review?.summary || x.summary}</small>
+              </div>
+            );
+          })}
         </details>
       )}
     </section>

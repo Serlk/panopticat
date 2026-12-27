@@ -17,8 +17,8 @@ export function strataStatus(reason: string, t: T) {
       return t("Ограничение маршрутизации", "Routing policy restriction");
     case "TRIAL_PENDING":
       return t(
-        "Ожидается результат или оценка пробного задания",
-        "Awaiting trial result or rating",
+        "Пробное задание пока без независимой оценки",
+        "Trial awaiting independent evidence",
       );
     case "QUALITY_HOLD":
       return t(
@@ -27,8 +27,8 @@ export function strataStatus(reason: string, t: T) {
       );
     case "TRIAL":
       return t(
-        "Пробное назначение · нужно оценить результат",
-        "Trial assignment · please rate the result",
+        "Пробное назначение · без повышения приоритета",
+        "Trial assignment · no priority boost",
       );
     case "QUALIFIED":
       return t(
@@ -42,6 +42,8 @@ export function strataStatus(reason: string, t: T) {
     case "STEAM":
     case "GAMING":
       return t("Игровой режим", "Gaming mode");
+    case "ON_DEMAND":
+      return t("Готова к загрузке по запросу", "Ready to load on demand");
     case "AUTO_SLEEP":
     case "STANDBY":
       return t("Модель выгружена", "Model unloaded");

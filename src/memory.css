@@ -100,3 +100,51 @@
     max-width: 164px;
   }
 }
+
+.memory-local,
+.memory-power {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.memory-local {
+  cursor: pointer;
+  color: var(--muted);
+}
+.memory-local input {
+  min-width: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.memory-power {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.memory-power strong {
+  font-size: 22px;
+  color: var(--accent);
+}
+.memory-notice {
+  padding: 8px 0;
+}
+
+.memory-answer {
+  padding: 14px;
+  margin: 10px 0;
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.memory-answer small {
+  color: var(--muted);
+}
+.memory-answer details {
+  margin-top: 9px;
+}
+.memory-answer blockquote {
+  margin: 8px 0;
+  font-size: 13px;
+}
