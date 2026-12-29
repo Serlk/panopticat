@@ -1,3 +1,11 @@
+import {
+  attemptMeter,
+  deliveryLabel,
+  diagnosticLabel,
+  deliverySummary,
+  replayBlocked,
+  replayWarning,
+} from "./delivery";
 import { strataStatus } from "./strataStatus";
 import { TaskActions, TaskStage } from "./TaskActions";
 import { StrataNodePanel } from "./StrataNodePanel";
@@ -9,6 +17,7 @@ import { api, type Control, type Data, type T } from "./api";
 import { useSnapshot, requestId } from "./centerApi";
 import {
   CenterFields,
+  rollbackFields,
   CenterMessage,
   dateTime,
   shortRevision,
@@ -61,6 +70,8 @@ export default function ProvidersCenter({
       event.event_type.startsWith("TASK_") ||
       event.event_type === "FALLBACK_ACTIVATED" ||
       event.event_type === "REVIEW_REQUESTED" ||
+      event.event_type === "ROLLBACK_STARTED" ||
+      event.event_type === "INTEGRATION_ROLLED_BACK" ||
       event.event_type === "INTEGRATION_COMPLETED",
   )?.event_id;
   const snapshot = useSnapshot<ProvidersSnapshot>("providers", change, 12_000);
@@ -137,6 +148,8 @@ export default function ProvidersCenter({
         job.status,
         job.role,
         job.reason,
+        diagnosticLabel(job.kimi_diagnostic, t),
+        job.delivery ? deliveryLabel(job.delivery, t) : "",
         data.projects.find((item) => item.id === job.project)?.name,
       ),
   );
@@ -380,6 +393,55 @@ function ProviderCard({
         {item.draining && <Badge s="DRAINING" />}
       </header>
       <div className="pad">
+        {item.id === "p100" && (
+          <section className="center-note" data-p100-status>
+            <strong>
+              {item.auto_diagnostics
+                ? t(
+                    "Авторазбор ошибок разрешён · один слот",
+                    "Automatic failure triage allowed · one slot",
+                  )
+                : t(
+                    "Только по запросу · один слот",
+                    "On request only · one slot",
+                  )}
+            </strong>
+            <p>
+              {t(
+                "Классификация, извлечение и отбор строк через p100_brief. Без доступа к файлам и командам.",
+                "Classification, extraction and line selection via p100_brief. No file or command access.",
+              )}
+            </p>
+            {item.auto_diagnostics && (
+              <p>
+                {t(
+                  "При сбое теста или команды служба может передать номера строк и типы ошибок. Подсказка не заменяет ревью.",
+                  "After a failed test or command, the service may send line numbers and error types. Suggestions require independent review.",
+                )}
+              </p>
+            )}
+            <small>
+              {t("Защита на сервере", "Server guard")} · {item.health} · 125 W ·
+              12 s · 70 → 60 °C · {t("стоп", "stop")} 74 °C
+            </small>
+            {item.health === "GUARD_REQUIRED" && (
+              <p>
+                {t(
+                  "Нет подключения к защите P100. Генерация заблокирована.",
+                  "No P100 guard connection. Generation is blocked.",
+                )}
+              </p>
+            )}
+          </section>
+        )}
+        {item.id === "strata" && item.auth === "AUTH_REQUIRED" && (
+          <p className="center-note" role="status">
+            {t(
+              "Не удалось подтвердить вход в Strata. Восстановите доступ на узле и нажмите «Проверить». Задачи с потерянным ответом автоматически не повторяются.",
+              "Strata authentication failed. Restore access on the node, then select Probe. Tasks with a lost response will not be replayed automatically.",
+            )}
+          </p>
+        )}
         <CenterFields
           entries={[
             [t("Вход", "Authentication"), item.auth],
@@ -400,7 +462,10 @@ function ProviderCard({
             [t("Последний сбой", "Last failure"), dateTime(item.last_failure)],
             [t("Следующая проверка", "Next probe"), dateTime(item.next_probe)],
             [
-              t("Результаты", "Outcomes"),
+              t(
+                "Итоги попыток · все проекты",
+                "Attempt outcomes · all projects",
+              ),
               item.completed +
                 " " +
                 t("готово", "completed") +
@@ -417,6 +482,24 @@ function ProviderCard({
             ],
           ]}
         />
+        {item.delivery_counts &&
+          Object.keys(item.delivery_counts).length > 0 && (
+            <details className="delivery-counts">
+              <summary>
+                {t(
+                  "Попытки по статусам · все проекты",
+                  "Attempt states · all projects",
+                )}
+              </summary>
+              <p>{deliverySummary(item.delivery_counts, t)}</p>
+              <small>
+                {t(
+                  "Одна попытка может включать несколько запросов или завершиться до отправки.",
+                  "An attempt can span multiple requests or stop before dispatch.",
+                )}
+              </small>
+            </details>
+          )}
         {item.id === "strata" &&
           item.metrics &&
           Object.keys(item.metrics).length > 0 && (
@@ -463,7 +546,9 @@ function ProviderCard({
                   label={t("Лимит", "Concurrency") + " " + item.name}
                   value={item.limit}
                   options={numbers(1, 8)}
-                  disabled={!controls}
+                  disabled={
+                    !controls || item.id === "p100" || item.id === "strata"
+                  }
                   onChange={(v) => mutate("limit", +v)}
                 />
               </label>
@@ -471,7 +556,11 @@ function ProviderCard({
             <div className="row wrap center-actions">
               {!item.enabled && (
                 <button
-                  disabled={!controls || item.health === "UNSUPPORTED"}
+                  disabled={
+                    !controls ||
+                    item.health === "UNSUPPORTED" ||
+                    (item.id === "p100" && item.health !== "READY")
+                  }
                   type="button"
                   onClick={() => mutate("enable")}
                 >
@@ -718,6 +807,7 @@ function JobRow({
                 {shortRevision(job.revision)}
               </code>,
             ],
+            ...rollbackFields(job, t),
             [t("Ревью", "Reviewer"), job.reviewer],
             [
               t("Одобрение", "Approval"),
@@ -765,17 +855,40 @@ function JobRow({
             </ul>
           </div>
         )}
+        {replayBlocked(job) && (
+          <p role="status" className="center-note">
+            {replayWarning(t)}
+          </p>
+        )}
         {job.attempts.length > 0 && (
           <div>
             <h3>{t("История назначений", "Assignment history")}</h3>
             <ol>
-              {job.attempts.map(({ provider, at, end, reason }, index) => (
-                <li key={index}>
-                  {dateTime(at)}
-                  {end ? " – " + dateTime(end) : ""} · {provider}
-                  {reason ? " · " + reason : ""}
-                </li>
-              ))}
+              {job.attempts.map(
+                ({ provider, at, end, reason, delivery }, index) => (
+                  <li key={index}>
+                    {dateTime(at)}
+                    {end ? " – " + dateTime(end) : ""} · {provider}
+                    {reason ? " · " + reason : ""}
+                    {delivery && " · " + deliveryLabel(delivery, t)}
+                    {job.attempts[index].kimi_diagnostic && (
+                      <div data-kimi-diagnostic>
+                        {diagnosticLabel(
+                          job.attempts[index].kimi_diagnostic,
+                          t,
+                        )}
+                      </div>
+                    )}
+                    {job.attempts[index].attribution && (
+                      <div>
+                        <small data-attempt-meter>
+                          {attemptMeter(job.attempts[index], t)}
+                        </small>
+                      </div>
+                    )}
+                  </li>
+                ),
+              )}
             </ol>
           </div>
         )}

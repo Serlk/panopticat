@@ -9,17 +9,25 @@ export function useSnapshot<T>(
   endpoint: string,
   version: string | number = 0,
   interval = 0,
+  timeoutMs = 0,
 ) {
   const [result, setResult] = useState<Result<T>>();
   const [reload, setReload] = useState(0);
   useEffect(() => {
-    if (!endpoint) return;
+    if (!endpoint) {
+      setResult(undefined);
+      return;
+    }
     let active = true;
-    const controller = new AbortController();
-    let pending = false;
+    let pending: AbortController | undefined;
     async function read() {
       if (pending || document.hidden) return;
-      pending = true;
+      const controller = new AbortController();
+      pending = controller;
+      const deadline =
+        timeoutMs > 0
+          ? window.setTimeout(() => controller.abort(), timeoutMs)
+          : undefined;
       try {
         const data = await api<T>(endpoint, undefined, "", controller.signal);
         if (
@@ -31,9 +39,9 @@ export function useSnapshot<T>(
         ) {
           throw new Error(String(data.status));
         }
-        if (active) setResult({ endpoint, data });
+        if (active && pending === controller) setResult({ endpoint, data });
       } catch (error) {
-        if (active) {
+        if (active && pending === controller) {
           const message = error instanceof Error ? error.message : "OFFLINE";
           setResult((old) => ({
             endpoint,
@@ -46,19 +54,29 @@ export function useSnapshot<T>(
           }));
         }
       } finally {
-        pending = false;
+        window.clearTimeout(deadline);
+        if (pending === controller) pending = undefined;
       }
     }
+    function visibility() {
+      if (timeoutMs > 0 && document.hidden) {
+        pending?.abort();
+        pending = undefined;
+        setResult(undefined);
+        return;
+      }
+      void read();
+    }
     void read();
-    document.addEventListener("visibilitychange", read);
+    document.addEventListener("visibilitychange", visibility);
     const timer = interval > 0 ? window.setInterval(read, interval) : undefined;
     return () => {
       active = false;
-      document.removeEventListener("visibilitychange", read);
-      controller.abort();
+      document.removeEventListener("visibilitychange", visibility);
+      pending?.abort();
       window.clearInterval(timer);
     };
-  }, [endpoint, version, reload, interval]);
+  }, [endpoint, version, reload, interval, timeoutMs]);
   const current = result?.endpoint === endpoint ? result : undefined;
   return {
     data: current?.data,

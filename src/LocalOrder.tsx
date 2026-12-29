@@ -5,7 +5,12 @@ import type { Task } from "./types";
 import { searchMatcher } from "./filter";
 
 export type LocalReport = {
-  state: "STARTING" | "IDLE" | "OFF" | "RUNNING" | "UNAVAILABLE" | "PAUSED";
+  state:
+    "STARTING" | "IDLE" | "OFF" | "RUNNING" | "UNAVAILABLE" | "PAUSED" | "BUSY";
+  reason?: "socket" | "retry" | "monitor";
+  retry_seconds?: number;
+  partial?: boolean;
+  invalid_result?: boolean;
   limit: number;
   source?: "codex" | "npu";
   fallback?: { task: string; status: string };
@@ -34,6 +39,10 @@ export default function LocalOrder({
 }) {
   const statuses = {
     OFF: t("Отключено", "Disabled"),
+    BUSY: t(
+      "Ресурс занят · анализ отложен",
+      "Resource busy · analysis deferred",
+    ),
     PAUSED: t("На паузе", "Paused"),
     STARTING: t("Подготовка", "Starting"),
     IDLE: t("Ожидание изменений", "Idle"),
@@ -41,6 +50,20 @@ export default function LocalOrder({
     UNAVAILABLE: t(
       "Модель недоступна · работают правила",
       "Model unavailable · rules active",
+    ),
+  };
+  const reason = {
+    socket: t(
+      "Нет доступа к локальному сокету NPU · работают правила",
+      "Local NPU socket unavailable · rules active",
+    ),
+    retry: t(
+      "Сбой анализа этого проекта · работают правила",
+      "Project analysis failed · rules active",
+    ),
+    monitor: t(
+      "Ошибка фоновой проверки · работают правила",
+      "Background check failed · rules active",
     ),
   };
   const categories: Record<string, string> = {
@@ -79,8 +102,32 @@ export default function LocalOrder({
         <strong>{t("Локальный анализ", "Local analysis")}</strong>
         <small>EmbeddingGemma · NPU</small>
         <span className="spacer" />
-        <small role="status">{statuses[report.state]}</small>
+        <small role="status">
+          {report.reason ? reason[report.reason] : statuses[report.state]}
+        </small>
       </div>
+      {report.reason === "retry" && report.retry_seconds !== undefined && (
+        <p>
+          {t("Повтор разрешён через", "Retry allowed in")}{" "}
+          {Math.ceil(report.retry_seconds / 60)} {t("мин", "min")}
+        </p>
+      )}
+      {report.partial && !project && (
+        <p>
+          {t(
+            "Для части проектов отложена повторная попытка",
+            "Some projects are waiting to retry",
+          )}
+        </p>
+      )}
+      {report.invalid_result && (
+        <p>
+          {t(
+            "Сохранённый результат не прошёл проверку",
+            "Saved result failed validation",
+          )}
+        </p>
+      )}
       {report.fallback && project && (
         <div className="row wrap">
           <button
@@ -122,7 +169,9 @@ export default function LocalOrder({
         <span>
           {report.source === "codex"
             ? t("Источник подсказок · Codex", "Suggestions by Codex")
-            : t("NPU работает без сети", "NPU runs offline")}
+            : report.source === "npu"
+              ? t("Источник подсказок · NPU", "Suggestions by NPU")
+              : t("Режим NPU · без сети", "NPU mode · offline")}
         </span>
       </div>
       {project && report.count === 0 && (
@@ -133,14 +182,18 @@ export default function LocalOrder({
           )}
         </small>
       )}
-      {project && !!report.count && !report.at && report.state === "IDLE" && (
-        <small>
-          {t(
-            "Заголовки изменились. Следующий проход обновит подсказки.",
-            "Titles changed. Suggestions will refresh on the next pass.",
-          )}
-        </small>
-      )}
+      {project &&
+        !!report.count &&
+        !report.at &&
+        !report.invalid_result &&
+        report.state === "IDLE" && (
+          <small>
+            {t(
+              "Заголовки изменились. Следующий проход обновит подсказки.",
+              "Titles changed. Suggestions will refresh on the next pass.",
+            )}
+          </small>
+        )}
       {matches.length > 0 && (
         <div className="local-pairs">
           <strong>{t("Похожие задачи", "Similar tasks")}</strong>

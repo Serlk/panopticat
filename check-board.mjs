@@ -10,8 +10,23 @@ try {
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.name));
   let streams = 0;
+  let recovering = false;
+  let renewedSession = false;
+  await p.route(
+    "**/api/monitor",
+    async (route) => {
+      recovering = true;
+      await route.fulfill({
+        status: 409,
+        json: { detail: "fixture state changed" },
+      });
+    },
+    { times: 1 },
+  );
   p.on("request", (r) => {
     if (new URL(r.url()).pathname === "/api/events") streams++;
+    if (recovering && new URL(r.url()).pathname === "/api/session")
+      renewedSession = true;
   });
   await p.goto("http://127.0.0.1:" + port);
   console.log((await p.locator("pre").innerText()).split(" ").at(-1));
@@ -40,7 +55,10 @@ try {
     assert.equal(await options.count(), 3);
     await projects.press("Escape");
   }
-  await projects.waitFor();
+  await projects.waitFor({ timeout: 15000 });
+  assert.equal(recovering, true);
+  assert.equal(renewedSession, false);
+  recovering = false;
   await p
     .locator(".activity-overview")
     .getByText("Нет отмеченных задач")
@@ -51,8 +69,15 @@ try {
     .click();
   await p.getByText(/Переписка остаётся/).waitFor();
   await p.keyboard.press("Escape");
-  assert.equal(await p.locator("nav button[data-page]").count(), 4);
+  assert.deepEqual(
+    await p
+      .locator("nav button[data-page]")
+      .evaluateAll((buttons) => buttons.map((b) => Number(b.dataset.page))),
+    [0, 1, 3, 8, 18, 14, 19],
+  );
   assert.equal(await p.locator("nav .attention-nav").count(), 1);
+  await nav(18);
+  await p.locator(".codex-memory").waitFor();
   await nav(13);
   const supervisor = p.locator(".supervisor");
   await supervisor.getByText("Фоновый контроль").waitFor();
@@ -65,6 +90,14 @@ try {
   await p
     .locator(".model-usage")
     .getByText(/1\s?240/)
+    .waitFor();
+  assert.match(
+    await p.locator("[data-usage-coverage]").innerText(),
+    /Полные замеры\s+1.*Частичные\s+0.*Без счётчиков\s+0/,
+  );
+  await p
+    .locator(".model-usage")
+    .getByText(/Прерванные ходы без события/)
     .waitFor();
   // Tab switches must reuse the original event stream.
   await nav(1);
@@ -179,6 +212,28 @@ try {
   await p.keyboard.press("Escape");
   await palette.waitFor({ state: "detached" });
   await pick(projects, "DeMo");
+  await nav(13);
+  const ratingPanel = supervisor.locator("[data-current-ratings]");
+  const adaptive = supervisor.getByText(/Адаптивное распределение/);
+  if (!(await ratingPanel.isVisible())) await adaptive.click();
+  const response = p.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/providers/ratings/demo",
+  );
+  await ratingPanel
+    .getByRole("button", { name: "Проверить оценки проекта" })
+    .click();
+  assert.equal((await response).status(), 200);
+  await ratingPanel.getByText(/Снимок на/).waitFor();
+  await ratingPanel.getByText("panopticat routing-indexes build").waitFor();
+  await ratingPanel.getByText(/нет подтверждённых оценок/).waitFor();
+  await p.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await ratingPanel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  );
+  if (process.env.RATING_SCREENSHOT)
+    await ratingPanel.screenshot({ path: process.env.RATING_SCREENSHOT });
+  await p.setViewportSize({ width: 1440, height: 950 });
+  await nav(0);
   await pick(p.getByRole("combobox", { name: "Agent", exact: true }), "codex");
   await pick(
     p.getByRole("combobox", { name: "Status", exact: true }),
@@ -205,6 +260,9 @@ try {
   await pick(template, "web_application");
   await pick(dialog.getByLabel("Приоритет"), "3");
   assert.equal(await dialog.getByLabel("Приоритет").inputValue(), "3");
+  const demand = dialog.getByLabel("Нагрузка на память");
+  await pick(demand, "Высокая");
+  assert.match(await toml.inputValue(), /^ram_class = "high"$/m);
   await dialog.getByText("Проверить изменения").click();
   await dialog.locator(".profile-diff").waitFor();
   await dialog.getByText("Настройки и источники").click();
@@ -212,6 +270,8 @@ try {
   await dialog.getByText("TOML", { exact: true }).click();
   await dialog.getByText("Сохранить профиль").click();
   await dialog.getByText("Профиль сохранён.").waitFor();
+  assert.equal(await demand.inputValue(), "Высокая");
+  assert.equal((await toml.inputValue()).match(/^ram_class = /gm)?.length, 1);
   await dialog.getByText("Контекст проекта").click();
   await dialog.locator(".profile-modules").waitFor();
   await dialog.getByText("Версии", { exact: true }).click();
@@ -466,6 +526,7 @@ try {
   await projectField.press("ArrowUp");
   await projectField.press("Enter");
   assert.equal(await projectField.inputValue(), "Отчёт · ~/sample/team-57");
+  await p.unrouteAll({ behavior: "wait" });
   await p.reload();
   await nav(0);
   const recent = p
@@ -486,6 +547,7 @@ try {
     .getByText(/Тестирование/)
     .waitFor();
   console.log("results");
+  console.log("Memory class persisted after profile validation and save");
   await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await nav(4);
   const review = p.locator("[data-lane=REVIEW_PENDING]");
@@ -593,9 +655,58 @@ try {
       .getByRole("button", { name: "Запустить тесты" })
       .isVisible(),
   );
+  await inspector.locator(".related-tasks summary").click();
+  await inspector.getByText(/Косинус 0.90 · пакет NPU/).waitFor();
+  await inspector.getByRole("button", { name: /Похожая задача/ }).click();
+  await inspector
+    .locator("h3")
+    .filter({ hasText: "Fixture single result" })
+    .waitFor();
+  await p.keyboard.press("Escape");
+  await nav(3);
+  await p
+    .locator(".graph-stage")
+    .getByRole("button", { name: /Детали/ })
+    .click();
+  await p
+    .locator(".react-flow__edge.task-similarity")
+    .waitFor({ state: "attached" });
+  await p.setViewportSize({ width: 1440, height: 950 });
+  await p.keyboard.press("Control+j");
+  await dock.getByText("Вывод", { exact: true }).click();
+  await dock
+    .locator(".task-output pre")
+    .filter({ hasText: "last line" })
+    .waitFor();
+  assert.equal(await dock.locator(".task-output script").count(), 0);
+  assert.match(
+    await dock.locator(".task-output pre").innerText(),
+    /<script>blocked/,
+  );
+  const outputField = dock.getByRole("combobox", { name: "Вывод" });
+  await pick(outputField, "Проверка 1");
+  await dock.getByText("first log", { exact: true }).waitFor();
+  await pick(outputField, "Команда 1");
+  await dock.getByText("command line", { exact: true }).waitFor();
+  await dock.getByRole("button", { name: "Скрыть панель" }).click();
+  await dock.waitFor({ state: "detached" });
+  await p.keyboard.press("Control+k");
+  await palette.getByText("Вывод команд и проверок").click();
+  await palette.getByText("SHA-256 совпадает", { exact: true }).waitFor();
+  await pick(palette.getByRole("combobox", { name: "Вывод" }), "Проверка 1");
+  await palette.getByText("first log", { exact: true }).waitFor();
+  await p.route(
+    "**/api/output/**",
+    (route) => route.fulfill({ json: { output: "wrong legacy run" } }),
+    { times: 1 },
+  );
+  await pick(palette.getByRole("combobox", { name: "Вывод" }), "Проверка 2");
+  await palette.getByText("Для истории проверок обновите службу").waitFor();
+  assert.equal(await palette.locator("pre").count(), 0);
+  await p.keyboard.press("Escape");
   assert.deepEqual(errors, []);
   console.log(
-    "Project and event search, Codex usage, board, chat, mobile, graph and task snapshot previews passed",
+    "Project and event search, Codex usage, board, chat, mobile, graph, task snapshot previews and task output history passed",
   );
 } finally {
   await b.close();

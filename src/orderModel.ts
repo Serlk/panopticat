@@ -1,3 +1,5 @@
+import { dependencySatisfied } from "./dependencies.ts";
+import { replayBlocked } from "./delivery.ts";
 import type { Data } from "./api";
 import type { Task } from "./types";
 export type Observation = {
@@ -42,7 +44,11 @@ export function observations(data: Data, project: string, now: number) {
     if (x.status === "FAILED" && !x.retry)
       add("failed", x.reason || x.status, true);
     if (x.status === "WAITING_FOR_PROVIDER")
-      add("waiting", x.reason || x.status, true);
+      add(
+        replayBlocked(x) ? "uncertain" : "waiting",
+        x.reason || x.status,
+        true,
+      );
     if (x.status === "REVIEW_PENDING")
       add("review", x.result_revision?.slice(0, 12) || x.status);
     if (x.status === "QUEUED")
@@ -50,8 +56,8 @@ export function observations(data: Data, project: string, now: number) {
         const y = tasks.get(dep);
         if (!y || y.project !== x.project)
           add("unknown", dep.slice(0, 12), true);
-        else if (!["COMPLETED", "APPLIED"].includes(y.status))
-          add("dependency", y.status, true, dep);
+        else if (!dependencySatisfied(y))
+          add("dependency", y.rollback ? "ROLLED_BACK" : y.status, true, dep);
       }
     if (
       x.source === "manual" &&

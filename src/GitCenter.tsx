@@ -1,3 +1,4 @@
+import { TaskStage } from "./TaskActions";
 import { lazy, Suspense, useState } from "react";
 import { ChevronRight, GitBranch as BranchIcon } from "lucide-react";
 import { Picker } from "./Picker";
@@ -5,6 +6,7 @@ import type { Data, T } from "./api";
 import { useSnapshot } from "./centerApi";
 import {
   CenterFields,
+  rollbackFields,
   CenterMessage,
   CenterPages,
   dateTime,
@@ -1368,7 +1370,11 @@ function TasksView({
                 {task.owner} · {task.branch}
               </small>
             </span>
-            <Badge s={task.status} />
+            {task.rollback || task.pending_rollback ? (
+              <TaskStage task={task} t={t} />
+            ) : (
+              <Badge s={task.status} />
+            )}
           </summary>
           <div className="pad stack">
             <CenterFields
@@ -1379,6 +1385,7 @@ function TasksView({
                   task.result_revision,
                 ],
                 [t("Интеграция", "Integration commit"), task.commit],
+                ...rollbackFields(task, t),
                 [t("Одобрение", "Approval"), task.approval],
                 [
                   t("Тесты", "Tests"),
@@ -1391,6 +1398,14 @@ function TasksView({
               <button type="button" onClick={() => selectTask(task.task_id)}>
                 {t("Открыть задачу", "Open task")}
               </button>
+              {task.rollback && (
+                <button
+                  type="button"
+                  onClick={() => switchDiff(task.rollback!)}
+                >
+                  {t("Diff отката", "Rollback diff")}
+                </button>
+              )}
               {task.commit && (
                 <button type="button" onClick={() => switchDiff(task.commit!)}>
                   {t("Diff интеграции", "Integration diff")}

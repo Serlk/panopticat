@@ -1,0 +1,114 @@
+.rag-advisor {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.rag-advisor > .row {
+  margin-bottom: 9px;
+}
+.rag-advisor > .row > span:first-of-type,
+.rag-pattern strong {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.rag-advisor > p,
+.rag-advisor details p {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 6px 0;
+}
+.rag-advisor details b {
+  display: block;
+  color: var(--fg);
+}
+.rag-advisor summary {
+  cursor: pointer;
+  padding: 7px 0;
+  font-weight: 500;
+}
+.rag-pattern {
+  border-top: 1px solid var(--line);
+}
+.rag-pattern strong {
+  display: inline-block;
+  min-width: 55px;
+}
+.rag-spec {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  margin: 10px 0;
+  padding: 4px 12px;
+}
+.rag-spec[open] {
+  padding-bottom: 12px;
+}
+.rag-replay {
+  border-left-color: var(--line);
+}
+.replay-runs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.replay-runs > div {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.replay-runs dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.replay-runs dt {
+  color: var(--muted);
+}
+.replay-runs dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rag-reference {
+  margin: 8px 0;
+  padding: 6px 0;
+  border-block: 1px solid var(--line);
+}
+.rag-reference .row {
+  margin-block: 8px;
+}
+.rag-reference strong {
+  color: var(--accent);
+}
+
+.mcp-trial {
+  margin-block: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-trial section > button,
+.mcp-trial .row {
+  margin: 6px 6px 4px 0;
+}
+.mcp-trial code {
+  display: block;
+  padding: 8px;
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  user-select: all;
+}
+.mcp-trial strong,
+.mcp-trial button[aria-pressed="true"],
+.rag-archive button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.mcp-pair {
+  display: contents;
+}

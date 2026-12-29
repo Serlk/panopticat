@@ -1,9 +1,10 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, Search, X, ArrowUpRight, Cpu } from "lucide-react";
+import { Search, ArrowUpRight, Cpu } from "lucide-react";
 import { api, type Project, type T } from "./api";
 import { Picker, projectOptions } from "./Picker";
 import { useSnapshot } from "./centerApi";
 import "./memory.css";
+const Semantic = lazy(() => import("./Semantic"));
 const VectorMap = lazy(() => import("./VectorMap"));
 
 type Power = { field: string; watts: number; metric_hp: number };
@@ -24,6 +25,13 @@ type Hit = {
   commit?: string;
   scope?: string;
   match: string;
+  evidence?: {
+    cosine: number | null;
+    lexical: number | null;
+    fusion: number;
+    before_evidence: number;
+    preferred_kind: boolean;
+  };
   status?: string;
 };
 type Answer = {
@@ -42,7 +50,20 @@ type Answer = {
   citations?: { path: string; line: number; end_line: number; quote: string }[];
 };
 type Report = {
+  embedding?: {
+    profile: string;
+    strategy: string;
+    evidence_rerank: boolean;
+    reranker?: {
+      backend: string;
+      ms: number;
+      input: number;
+      kept: number;
+    } | null;
+    space: string;
+  };
   local_source?: boolean;
+  source_kind?: "folder";
   local_stale?: boolean;
   route?: {
     strata: "SKIPPED" | "OFFLINE" | "ATTEMPTED" | "REPLIED" | "DENIED";
@@ -61,14 +82,15 @@ type Report = {
   untrusted_matches: Hit[];
 };
 type Props = {
-  initialMap?: boolean;
+  proposals?: import("./RagComparison").Proposal[];
+  map: boolean;
   projects: Project[];
   current: string;
   locked: boolean;
   t: T;
   csrf: string;
-  close: () => void;
-  select: (project: string, id: string) => void;
+  choose: (project: string) => void;
+  select: (id: string) => void;
 };
 function Measurement({ hit, t }: { hit: Hit; t: T }) {
   const fact = hit.power ?? hit.quantity ?? hit.suggestion;
@@ -167,8 +189,8 @@ function Grounded({ data, t }: { data: Report; t: T }) {
       "Strata unavailable or busy. Showing local matches.",
     ),
     UNVERIFIED: t(
-      "Не удалось проверить цитаты или числа. Ответ скрыт.",
-      "Quotes or numbers could not be verified. Answer withheld.",
+      "Цитаты не подтверждают имя, значение или формулировку ответа. Ответ скрыт.",
+      "The citation, technical name, value or claim could not be verified. Answer withheld.",
     ),
     INSUFFICIENT: t(
       "В найденных источниках недостаточно данных для ответа.",
@@ -257,10 +279,19 @@ function Grounded({ data, t }: { data: Report; t: T }) {
   );
 }
 
-function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
+function Lookup({
+  proposals,
+  pid,
+  t,
+  csrf,
+  select,
+  folder,
+}: Props & { pid: string; folder: boolean }) {
   const [query, setQuery] = useState(""),
     [action, setAction] = useState("search"),
     [agent, setAgent] = useState("codex");
+  const [profile, setProfile] = useState("");
+  const [details, expand] = useState(false);
   const [generating, generateNow] = useState(false);
   const [automatic, setAutomatic] = useState(true);
   const [working, setWorking] = useState(false);
@@ -305,11 +336,14 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
         "memory/" + encodeURIComponent(pid),
         {
           query: query.trim(),
+          explain: true,
+          embedding_profile: profile || undefined,
           action,
           agent,
           semantic,
           generate,
           auto_answer:
+            !folder &&
             automatic &&
             !generate &&
             !semantic &&
@@ -365,7 +399,7 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
           <Cpu size={15} />
           {t("По смыслу", "Semantic")}
         </button>
-        {action === "search" && !working && (
+        {!folder && action === "search" && !working && (
           <button
             type="button"
             disabled={pending || !query.trim()}
@@ -375,7 +409,7 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
           </button>
         )}
       </form>
-      {action === "search" && !working && (
+      {!folder && action === "search" && !working && (
         <label className="memory-local">
           <input
             type="checkbox"
@@ -392,35 +426,39 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
         </label>
       )}
       <div className="memory-filters">
-        {filters.map(([v, label]) => (
-          <button
-            type="button"
-            key={v}
-            aria-pressed={action === v}
-            onClick={() => {
+        {filters
+          .filter(([v]) => !folder || !["skills", "similar_issues"].includes(v))
+          .map(([v, label]) => (
+            <button
+              type="button"
+              key={v}
+              aria-pressed={action === v}
+              onClick={() => {
+                reset();
+                setWorking(false);
+                setAction(v);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        {!folder && (
+          <Picker
+            value={agent}
+            options={[
+              { value: "codex", label: "Codex" },
+              { value: "kimi", label: "Kimi" },
+            ]}
+            onChange={(v) => {
               reset();
-              setWorking(false);
-              setAction(v);
+              setAgent(v);
             }}
-          >
-            {label}
-          </button>
-        ))}
-        <Picker
-          value={agent}
-          options={[
-            { value: "codex", label: "Codex" },
-            { value: "kimi", label: "Kimi" },
-          ]}
-          onChange={(v) => {
-            reset();
-            setAgent(v);
-          }}
-          t={t}
-          label={t("Навыки агента", "Agent skills")}
-        />
+            t={t}
+            label={t("Навыки агента", "Agent skills")}
+          />
+        )}
       </div>
-      {(action === "search" || action === "context") && (
+      {!folder && (action === "search" || action === "context") && (
         <label className="memory-local">
           <input
             type="checkbox"
@@ -435,6 +473,63 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
             "Working copy · HEAD files with local edits",
           )}
         </label>
+      )}
+      <div className="row wrap">
+        <button
+          type="button"
+          aria-expanded={details}
+          onClick={() => expand(!details)}
+        >
+          <Cpu size={15} />
+          {t("Семантика", "Semantics")}
+        </button>
+        {profile && !details && (
+          <button
+            type="button"
+            onClick={() => {
+              reset();
+              setProfile("");
+            }}
+          >
+            {profile} ×
+          </button>
+        )}
+        {data?.embedding && (
+          <small>
+            {data.embedding.profile} · {data.embedding.strategy}
+            {data.embedding.reranker
+              ? " · " +
+                data.embedding.reranker.backend +
+                " · " +
+                data.embedding.reranker.input +
+                " → " +
+                data.embedding.reranker.kept +
+                " · " +
+                data.embedding.reranker.ms +
+                " ms"
+              : data.embedding.evidence_rerank
+                ? " · " + t("отбор свидетельств", "evidence selection")
+                : ""}
+          </small>
+        )}
+      </div>
+      {details && (
+        <Suspense fallback={<small>…</small>}>
+          <Semantic
+            proposals={proposals}
+            profile={profile}
+            changeProfile={(v) => {
+              reset();
+              setProfile(v);
+            }}
+            pid={pid}
+            csrf={csrf}
+            t={t}
+            query={query}
+            agent={agent}
+            select={select}
+          />
+        </Suspense>
       )}
       <div role="status" className="memory-state">
         {pending ? (
@@ -457,22 +552,28 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
         ) : data ? (
           <>
             <code>
-              {data.local_source && !data.working
-                ? t("Локальный документ", "Local document")
-                : (data.working ? t("Правки поверх ", "Edits on ") : "HEAD ") +
-                  data.revision.slice(0, 10)}
+              {data.source_kind === "folder"
+                ? t("Снимок папки · ", "Folder snapshot · ") +
+                  data.revision.slice(0, 10)
+                : data.local_source && !data.working
+                  ? t("Локальный документ", "Local document")
+                  : (data.working
+                      ? t("Правки поверх ", "Edits on ")
+                      : "HEAD ") + data.revision.slice(0, 10)}
             </code>
             <span>
               {data.mode === "NPU"
                 ? t("Текст + NPU", "Text + NPU")
-                : data.mode === "BUSY"
-                  ? t("NPU занят · только текст", "NPU busy · text only")
-                  : data.mode === "OFFLINE"
-                    ? t(
-                        "NPU недоступен · только текст",
-                        "NPU offline · text only",
-                      )
-                    : t("Текстовый поиск", "Text search")}
+                : data.mode === "CACHE"
+                  ? t("Текст + кэш NPU", "Text + NPU cache")
+                  : data.mode === "BUSY"
+                    ? t("NPU занят · только текст", "NPU busy · text only")
+                    : data.mode === "OFFLINE"
+                      ? t(
+                          "NPU недоступен · только текст",
+                          "NPU offline · text only",
+                        )
+                      : t("Текстовый поиск", "Text search")}
             </span>
             {data.route && (
               <span>
@@ -531,17 +632,19 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
                   "No explicit power value found for this query in the sample.",
                 )}
               </p>
-              {!working && (action === "search" || action === "context") && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWorking(true);
-                    void run(false, true);
-                  }}
-                >
-                  {t("Проверить рабочую копию", "Check working copy")}
-                </button>
-              )}
+              {!folder &&
+                !working &&
+                (action === "search" || action === "context") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorking(true);
+                      void run(false, true);
+                    }}
+                  >
+                    {t("Проверить рабочую копию", "Check working copy")}
+                  </button>
+                )}
             </div>
           )}
           {!data.answer &&
@@ -571,14 +674,27 @@ function Lookup({ pid, t, csrf, select, close }: Props & { pid: string }) {
                         : t("Смысл", "Meaning")}
                   </small>
                 </div>
+                {hit.evidence && (
+                  <details>
+                    <summary>{t("Почему найдено", "Why this matched")}</summary>
+                    <small>
+                      {t("Текст и признаки", "Lexical and features")}{" "}
+                      {hit.evidence.lexical?.toFixed(3) ?? "—"} · cos{" "}
+                      {hit.evidence.cosine?.toFixed(3) ?? "—"} ·{" "}
+                      {t("Суммарный балл", "Fusion score")}{" "}
+                      {hit.evidence.fusion.toFixed(3)} ·{" "}
+                      {t("Место до отбора", "Initial rank")}{" "}
+                      {hit.evidence.before_evidence ?? "—"}
+                    </small>
+                  </details>
+                )}
                 <Measurement hit={hit} t={t} />
                 <p>{hit.text}</p>
                 {hit.task && (
                   <button
                     type="button"
                     onClick={() => {
-                      close();
-                      select(pid, hit.task!);
+                      select(hit.task!);
                     }}
                   >
                     {t("Открыть задачу", "Open task")}{" "}
@@ -627,61 +743,207 @@ function LazySource(props: Parameters<typeof Source>[0]) {
   }, []);
   return <div ref={ref}>{open && <Source {...props} />}</div>;
 }
-export default function Memory(props: Props) {
-  const { t, projects, current, locked, close } = props;
-  const [pid, set] = useState(current);
-  const [map, showMap] = useState(!!props.initialMap);
-  const dialog = useRef<HTMLDialogElement>(null);
+type FolderStatus = {
+  project: string;
+  state: "OFF" | "ON" | "STALE" | "REMOVED";
+  token: string;
+  engineering: boolean;
+  index?: { total: number; skipped: number; checked: number } | null;
+};
+function FolderControl({
+  project,
+  csrf,
+  t,
+  change,
+}: {
+  project: Project;
+  csrf: string;
+  t: T;
+  change: (on: boolean) => void;
+}) {
+  const [status, set] = useState<FolderStatus>();
+  const [error, fail] = useState(false);
+  const [busy, wait] = useState(false);
+  const [confirm, ask] = useState(false);
+  const [engineering, docs] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  async function send(action: "inspect" | "enable" | "disable") {
+    request.current?.abort();
+    const c = new AbortController();
+    request.current = c;
+    wait(true);
+    fail(false);
+    ask(false);
+    try {
+      const r = await api<FolderStatus>(
+        "folder-index/" + encodeURIComponent(project.id),
+        {
+          action,
+          engineering: action === "enable" && engineering,
+          token: action === "inspect" ? undefined : status?.token,
+        },
+        csrf,
+        c.signal,
+      );
+      if (c.signal.aborted || r.project !== project.id) return;
+      if (r.state === "REMOVED") {
+        set(undefined);
+        docs(false);
+        change(false);
+        void send("inspect");
+        return;
+      }
+      set(r);
+      change(r.state === "ON");
+    } catch {
+      if (!c.signal.aborted) {
+        fail(true);
+        change(false);
+        set(undefined);
+      }
+    } finally {
+      if (!c.signal.aborted) wait(false);
+    }
+  }
   useLayoutEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-  const p = projects.find((x) => x.id === pid);
+    void send("inspect");
+    return () => request.current?.abort();
+  }, [
+    project.id,
+    csrf,
+    project.folder_index,
+    project.memory_allowed,
+    project.stage,
+  ]);
+  const on = status?.state === "ON";
+  const remove = on || status?.state === "STALE";
   return (
-    <dialog
-      ref={dialog}
-      className={"memory-dialog" + (map ? " vm-dialog" : "")}
-      aria-label={t("Память проекта", "Project memory")}
-      onCancel={close}
+    <section
+      className="folder-control"
+      aria-label={t("Локальная индексация", "Local indexing")}
     >
+      <div>
+        <strong>
+          {t("Папка без Git", "Folder without Git")} · {project.name}
+        </strong>
+        <p>
+          {error
+            ? t(
+                "Индексация недоступна. Проверьте владельца папки, права и состояние проекта.",
+                "Indexing unavailable. Check directory ownership, permissions and project state.",
+              )
+            : status?.state === "STALE"
+              ? t(
+                  "Привязка устарела. Удалите прежний индекс.",
+                  "Stale binding. Remove the old index.",
+                )
+              : on
+                ? t(
+                    "Поиск по текущим файлам на этом устройстве. Доступ агентов не изменён.",
+                    "Search current files on this device. Agent access is unchanged.",
+                  )
+                : t(
+                    "Искать в коде и документах этой папки через Panopticat и локальный сокет Clipling. Без передачи в облако и Strata.",
+                    "Search code and documents through Panopticat and the local Clipling socket. Nothing goes to cloud providers or Strata.",
+                  )}
+        </p>
+        {on && status?.engineering && (
+          <small>
+            {t(
+              "Включены документы .engineering",
+              "Includes .engineering documents",
+            )}{" "}
+            ·{" "}
+          </small>
+        )}
+        {confirm && !remove && (
+          <label className="memory-local">
+            <input
+              type="checkbox"
+              checked={engineering}
+              onChange={(ev) => docs(ev.target.checked)}
+            />
+            {t(
+              "Включить Markdown из .engineering",
+              "Include Markdown from .engineering",
+            )}
+          </label>
+        )}
+        {status?.index && (
+          <small>
+            {t("Файлов в снимке", "Files in snapshot")} · {status.index.total} ·{" "}
+            {t("Пропущено файлов или папок", "Files or folders skipped")} ·{" "}
+            {status.index.skipped}
+          </small>
+        )}
+        {confirm && (
+          <p>
+            <code>{project.root}</code> ·{" "}
+            {remove
+              ? t(
+                  "Локальный индекс будет удалён. Файлы останутся на месте.",
+                  "Remove the local index and keep the original files.",
+                )
+              : t(
+                  "Программы вашей учётной записи смогут искать фрагменты через локальный сокет.",
+                  "Apps running under your account can request excerpts through the local socket.",
+                )}
+          </p>
+        )}
+      </div>
       <div className="row wrap">
-        <BookOpen size={19} />
-        <strong>{t("Память проекта", "Project memory")}</strong>
-        <span className="spacer" />
-        <Picker
-          t={t}
-          label={t("Проект для поиска", "Search project")}
-          options={projectOptions(
-            projects.filter(
-              (x) => !x.archived && (x.memory_allowed ?? x.allowed),
-            ),
-          )}
-          disabled={locked}
-          value={pid}
-          onChange={set}
-        />
-        <button
-          type="button"
-          aria-label={t("Закрыть", "Close")}
-          onClick={close}
-        >
-          <X size={16} />
-        </button>
+        {status && !confirm && (
+          <button disabled={busy} onClick={() => ask(true)}>
+            {remove
+              ? t("Отключить и удалить индекс", "Disable and remove index")
+              : t("Включить локальный поиск", "Enable local search")}
+          </button>
+        )}
+        {confirm && (
+          <>
+            <button
+              disabled={busy}
+              onClick={() => void send(remove ? "disable" : "enable")}
+            >
+              {remove
+                ? t("Удалить индекс", "Remove index")
+                : t("Индексировать папку", "Index folder")}
+            </button>
+            <button onClick={() => ask(false)}>{t("Отмена", "Cancel")}</button>
+          </>
+        )}
+        {!confirm && (error || on) && (
+          <button disabled={busy} onClick={() => void send("inspect")}>
+            {t("Обновить статус", "Refresh status")}
+          </button>
+        )}
       </div>
-      <div
-        className="memory-filters"
-        role="group"
-        aria-label={t("Представление", "View")}
-      >
-        <button aria-pressed={!map} onClick={() => showMap(false)}>
-          {t("Поиск", "Search")}
-        </button>
-        <button aria-pressed={map} onClick={() => showMap(true)}>
-          {t("Карта векторов", "Vector map")}
-        </button>
-      </div>
-      {p && (p.memory_allowed ?? p.allowed) && !p.archived ? (
+    </section>
+  );
+}
+export default function Memory(props: Props) {
+  return <ProjectMemory key={props.current} {...props} />;
+}
+function ProjectMemory(props: Props) {
+  const { t, projects, current: pid, locked, map, choose } = props;
+  const p = projects.find((x) => x.id === pid);
+  const [active, setActive] = useState(false);
+  const folder = !!p && !p.archived && !!(p.folder_index || p.folder_candidate);
+  const empty = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    empty.current?.querySelector("input")?.focus();
+  }, [pid]);
+  return (
+    <section
+      className="memory-page"
+      aria-label={t("Память проекта", "Project memory")}
+    >
+      {folder && p && (
+        <FolderControl project={p} csrf={props.csrf} t={t} change={setActive} />
+      )}
+      {p &&
+      (folder ? active : (p.memory_allowed ?? p.allowed)) &&
+      !p.archived ? (
         map ? (
           <Suspense fallback={<small>…</small>}>
             <VectorMap
@@ -703,17 +965,42 @@ export default function Memory(props: Props) {
           <Lookup
             key={pid + ":" + p.revision + ":" + p.profile_version}
             {...props}
+            folder={folder}
             pid={pid}
           />
         )
-      ) : (
-        <p>
-          {t(
-            "Выберите проект с доступом к файлам. Поиск ограничен выбранным проектом.",
-            "Choose a project with file access. Search stays within this project.",
+      ) : folder ? null : (
+        <div className="memory-empty" ref={empty}>
+          <strong>
+            {pid
+              ? t("Файлы проекта недоступны", "Project files unavailable")
+              : t("Выберите проект", "Choose a project")}
+          </strong>
+          <span>
+            {t(
+              "Поиск и карта используют только файлы выбранного проекта.",
+              "Search and the map use only files from the selected project.",
+            )}
+          </span>
+          {!locked && (
+            <Picker
+              t={t}
+              label={t("Проект для поиска", "Search project")}
+              value=""
+              onChange={choose}
+              options={projectOptions(
+                projects.filter(
+                  (x) =>
+                    !x.archived &&
+                    (x.folder_candidate ||
+                      x.folder_index ||
+                      (x.memory_allowed ?? x.allowed)),
+                ),
+              )}
+            />
           )}
-        </p>
+        </div>
       )}
-    </dialog>
+    </section>
   );
 }

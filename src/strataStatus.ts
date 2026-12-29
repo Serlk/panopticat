@@ -47,6 +47,11 @@ export function strataStatus(reason: string, t: T) {
     case "AUTO_SLEEP":
     case "STANDBY":
       return t("Модель выгружена", "Model unloaded");
+    case "VERIFYING":
+      return t(
+        "Ждём подтверждения, что узел завершил прошлый запрос",
+        "Waiting for the node to confirm the previous request has stopped",
+      );
     case "AUTH_REQUIRED":
       return t("Нужна авторизация", "Sign-in required");
     case "MODE_UNKNOWN":

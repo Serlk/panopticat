@@ -62,3 +62,49 @@ test("pin, reorder, undo and storage limits", () => {
   ])
     assert.equal(decodeSpace(x).tabs[0].key, "home");
 });
+
+test("project search and map survive tab restore without storing queries", () => {
+  let s = reduceSpace(initial(), {
+    type: "open",
+    key: a,
+    project: "demo",
+    page: 14,
+  });
+  s = reduceSpace(s, {
+    type: "patch",
+    patch: { page: 15, queries: { 14: "private query" } },
+    navigate: true,
+  });
+  const encoded = encodeSpace(s);
+  assert(!encoded.includes("private query"));
+  assert.equal(current(decodeSpace(encoded)).view.page, 15);
+  s = reduceSpace(s, { type: "history", delta: -1 });
+  assert.equal(current(decodeSpace(encodeSpace(s))).view.page, 14);
+});
+
+test("lab and efficiency pages retain their navigation identifiers", () => {
+  let s = initial();
+  s = reduceSpace(s, {
+    type: "patch",
+    patch: { page: 17 },
+    navigate: true,
+  });
+  assert.equal(current(decodeSpace(encodeSpace(s))).view.page, 17);
+});
+
+test("memory page survives workspace restoration", () => {
+  const space = reduceSpace(initial(), { type: "patch", patch: { page: 18 } });
+  assert.equal(current(decodeSpace(encodeSpace(space))).view.page, 18);
+});
+
+test("skills page survives workspace restoration in the project tab", () => {
+  const space = reduceSpace(initial(), {
+    type: "open",
+    key: a,
+    project: "example",
+    page: 19,
+  });
+  const restored = current(decodeSpace(encodeSpace(space)));
+  assert.equal(restored.view.page, 19);
+  assert.equal(restored.view.project, "example");
+});

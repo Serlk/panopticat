@@ -1,6 +1,7 @@
+import { TaskOutput } from "./TaskOutput";
 import { useEffect, useRef, useState } from "react";
 import { Search, Terminal, X } from "lucide-react";
-import { type Data, type T, api } from "./api";
+import { type Data, type T } from "./api";
 import { searchMatcher } from "./filter";
 import { Picker } from "./Picker";
 import "./palette.css";
@@ -29,8 +30,6 @@ export function Palette({
   const [cursor, setCursor] = useState(0);
   const [terminal, setTerminal] = useState(false);
   const [task, setTask] = useState("");
-  const [index, setIndex] = useState("-1");
-  const [output, setOutput] = useState("");
   const jobs = data.tasks.filter(
     (x) => x.source === "worker" && (x.artifacts || x.tests.length),
   );
@@ -46,23 +45,7 @@ export function Palette({
   const close = () => {
     box.current?.close();
     setTerminal(false);
-    setOutput("");
   };
-  useEffect(() => {
-    if (!terminal || !job) return;
-    let alive = true;
-    setOutput("…");
-    api("output/" + job.task_id + "?index=" + index)
-      .then((r) => {
-        if (alive) setOutput(r.output || "—");
-      })
-      .catch(() => {
-        if (alive) setOutput(t("Данные недоступны", "Not available"));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [index, terminal, job?.task_id, t]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -118,7 +101,6 @@ export function Palette({
             hint: "Terminal",
             run: () => {
               setTask(jobs[0]?.task_id || "");
-              setIndex("-1");
               setTerminal(true);
             },
           },
@@ -236,7 +218,6 @@ export function Palette({
                   value={task}
                   onChange={(id) => {
                     setTask(id);
-                    setIndex("-1");
                   }}
                   options={jobs.map((j) => ({
                     value: j.task_id,
@@ -244,20 +225,7 @@ export function Palette({
                     detail: j.project + " · " + j.task_id,
                   }))}
                 />
-                <Picker
-                  t={t}
-                  value={index}
-                  label={t("Вывод", "Output")}
-                  onChange={setIndex}
-                  options={[
-                    { value: "-1", label: t("Проверки", "Tests") },
-                    ...Array.from({ length: job?.artifacts || 0 }, (_, i) => ({
-                      value: String(i),
-                      label: t("Команда ", "Command ") + (i + 1),
-                    })),
-                  ]}
-                />
-                <pre>{output}</pre>
+                {job && <TaskOutput job={job} t={t} key={job.task_id} />}
               </>
             ) : (
               <p>{t("Нет сохранённых результатов", "No recorded output")}</p>

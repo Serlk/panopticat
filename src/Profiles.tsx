@@ -1,3 +1,4 @@
+import { dependencySatisfied } from "./dependencies";
 import ProjectFiles from "./ProjectFiles";
 import { Picker, numbers } from "./Picker";
 import { useEffect, useId, useRef, useState } from "react";
@@ -45,7 +46,8 @@ type Props = {
 
 type Tab = "toml" | "effective" | "context" | "history";
 type Mutation = "generate" | "validate" | "update";
-type QuickSetting = "project_type" | "priority" | "max_kimi_workers";
+type QuickSetting =
+  "project_type" | "priority" | "max_kimi_workers" | "ram_class";
 
 function setSetting(text: string, key: QuickSetting, value: string | number) {
   const line = key + " = " + JSON.stringify(value);
@@ -56,6 +58,7 @@ function setSetting(text: string, key: QuickSetting, value: string | number) {
 }
 
 const labels: Record<string, [string, string]> = {
+  ram_class: ["Нагрузка на память", "Memory demand"],
   generic: ["Универсальный", "Generic"],
   custom_game_engine: ["Игровой движок", "Custom game engine"],
   godot_game: ["Игра на Godot", "Godot game"],
@@ -139,15 +142,9 @@ function projectMetrics(project: Project, data: Data) {
         (project.archived ||
           project.stage === "PAUSED" ||
           data.controls.paused ||
-          task.depends_on.some((dependency) => {
-            const parent = taskById.get(dependency);
-            return (
-              !parent ||
-              (parent.kind === "task"
-                ? parent.status !== "APPLIED"
-                : parent.status !== "COMPLETED")
-            );
-          }))),
+          task.depends_on.some(
+            (id) => !dependencySatisfied(taskById.get(id)),
+          ))),
   );
   const agents = new Set(
     running
@@ -465,6 +462,7 @@ function ProfileEditor({
   const [draft, setDraft] = useState("");
   const [template, setTemplate] = useState<string>();
   const [priority, setPriority] = useState(0);
+  const [ramClass, setRamClass] = useState<string>();
   const [workers, setWorkers] = useState(1);
   const [preview, setPreview] = useState<Candidate>();
   const [proposal, setProposal] = useState<Candidate>();
@@ -485,6 +483,12 @@ function ProfileEditor({
       priority,
       max_kimi_workers: workers,
     } = snapshot.effective.values;
+    const memory = snapshot.effective.values.ram_class;
+    setRamClass(
+      memory === "normal" || memory === "high" || memory === "unknown"
+        ? memory
+        : undefined,
+    );
     setTemplate(typeof type === "string" ? type : "generic");
     setPriority(typeof priority === "number" ? priority : 0);
     setWorkers(typeof workers === "number" ? workers : data.max);
@@ -721,6 +725,30 @@ function ProfileEditor({
                         options={numbers(1, data.max)}
                       />
                     </label>
+                    {ramClass !== undefined && (
+                      <label>
+                        {label("ram_class", t)}
+                        <Picker
+                          t={t}
+                          value={ramClass}
+                          disabled={template === undefined || busy || stale}
+                          onChange={(v) => {
+                            if (!["unknown", "normal", "high"].includes(v))
+                              return;
+                            setRamClass(v);
+                            revise(setSetting(draft, "ram_class", v));
+                          }}
+                          options={[
+                            {
+                              value: "unknown",
+                              label: t("Не указана", "Unspecified"),
+                            },
+                            { value: "normal", label: t("Обычная", "Normal") },
+                            { value: "high", label: t("Высокая", "High") },
+                          ]}
+                        />
+                      </label>
+                    )}
                     <button
                       type="button"
                       disabled={!project.allowed || busy || stale}
@@ -730,6 +758,16 @@ function ProfileEditor({
                     </button>
                   </div>
                 )}
+                {editable &&
+                  ramClass !== undefined &&
+                  template !== undefined && (
+                    <p className="profile-caption">
+                      {t(
+                        "Если в разделе «Память» включено ограничение очереди, запуски с высокой нагрузкой откладываются при нехватке ОЗУ. Уже запущенные задачи продолжают работу.",
+                        "When the queue guard is enabled in Memory, low available RAM delays new high-demand jobs. Running jobs continue.",
+                      )}
+                    </p>
+                  )}
                 {editable && !project.allowed && (
                   <p className="profile-caption">
                     {t(

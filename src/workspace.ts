@@ -179,7 +179,7 @@ export function decodeSpace(raw: string | null): Space {
         !x ||
         !Number.isInteger(x.page) ||
         x.page < 0 ||
-        x.page > 13 ||
+        x.page > 19 ||
         typeof x.project !== "string" ||
         x.project.length > 128 ||
         typeof x.key !== "string"

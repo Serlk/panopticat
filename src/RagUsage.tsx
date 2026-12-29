@@ -39,10 +39,88 @@ const counters = [
 type Counter = (typeof counters)[number];
 export type RagRow = Record<Counter, number> & {
   project: string;
+  partial?: number;
+  shared?: number;
+  source_kind?: "folder" | "git";
   revision: string | null;
   checked: number | null;
   kinds: Record<string, number>;
 };
+
+export type RepeatWindow = {
+  policy: "measure" | "share";
+  limit: number;
+  remember: number;
+  projects: {
+    project: string;
+    probes: number;
+    hits: number;
+    intervals: [number, number, number, number];
+    misses_120: number;
+  }[];
+};
+
+function McpWindow({
+  stats,
+  project,
+  t,
+}: {
+  stats: RepeatWindow;
+  project: string;
+  t: T;
+}) {
+  const rows = stats.projects.filter((r) => !project || r.project === project);
+  const sum = (field: "probes" | "hits" | "misses_120") =>
+    rows.reduce((n, r) => n + r[field], 0);
+  const intervals = [0, 1, 2, 3].map((i) =>
+    rows.reduce((n, r) => n + r.intervals[i], 0),
+  );
+  const probes = sum("probes");
+  return (
+    <details data-mcp-window>
+      <summary>
+        {t("Повторы запросов MCP", "Repeated MCP queries")} ·{" "}
+        {stats.policy === "measure"
+          ? t("замер", "measure")
+          : t("совместное вычисление", "shared computation")}
+      </summary>
+      {probes ? (
+        <>
+          <p>
+            {t("Обращений к кэшу", "Cache probes")} <b>{probes}</b> ·{" "}
+            {t("попаданий", "hits")} <b>{sum("hits")}</b> ·{" "}
+            {t(
+              "повторов до 120 с без готового вектора",
+              "repeats within 120 s without a ready vector",
+            )}{" "}
+            <b>{sum("misses_120")}</b>
+          </p>
+          <div className="rag-summary">
+            {[
+              t("До 10 с", "Up to 10 s"),
+              t("Свыше 10 до 30 с", "Over 10 to 30 s"),
+              t("Свыше 30 до 120 с", "Over 30 to 120 s"),
+              t("Свыше 2 до 10 мин", "Over 2 to 10 min"),
+            ].map((label, i) => (
+              <div key={label}>
+                <small>{label}</small>
+                <strong>{intervals[i]}</strong>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p>{t("Пока нет обращений к кэшу MCP.", "No MCP cache probes yet.")}</p>
+      )}
+      <p>
+        {t(
+          `В памяти службы до ${stats.limit} проверок и ${stats.remember} последних разных ключей на проект. Считаем время между одинаковыми входами энкодера, включая незавершённые обращения. Повторы во время вычисления тоже могут дать промах. После перезапуска отсчёт начинается заново.`,
+          `Up to ${stats.limit} probes and ${stats.remember} recent distinct keys per project in daemon memory. Intervals count exact encoder inputs, including unfinished requests. Repeats during computation can also miss. Reset on restart.`,
+        )}
+      </p>
+    </details>
+  );
+}
 
 export function RagUsage({
   data,
@@ -69,6 +147,7 @@ export function RagUsage({
   const projects = rows.filter((x) => x.revision);
   const names = new Map(data.projects.map((p) => [p.id, p.name]));
   const known = sum("measured");
+  const partial = rows.reduce((n, r) => n + (r.partial ?? 0), 0);
   return (
     <section className="card pad rag-usage" aria-label="RAG">
       <header>
@@ -158,7 +237,12 @@ export function RagUsage({
                 <tr key={r.project}>
                   <th scope="row">{names.get(r.project) ?? r.project}</th>
                   <td>
-                    <code>{r.revision?.slice(0, 9)}</code>
+                    <code>
+                      {r.source_kind === "folder"
+                        ? t("Папка · ", "Folder · ")
+                        : ""}
+                      {r.revision?.slice(0, 9)}
+                    </code>
                   </td>
                   <td>
                     {r.ready}/{r.files}
@@ -197,6 +281,12 @@ export function RagUsage({
           {t("Повторно использовано из кэша NPU", "NPU cache hits")}{" "}
           <b>{format(sum("cache"))}</b>
         </span>
+        {rows.some((r) => r.shared !== undefined) && (
+          <span>
+            {t("MCP · получено из общего вычисления", "MCP · shared results")}{" "}
+            <b>{format(rows.reduce((n, r) => n + (r.shared ?? 0), 0))}</b>
+          </span>
+        )}
         <span>
           {t("Автоподбор для чата", "Chat hints")} <b>{format(sum("chat"))}</b>
         </span>
@@ -219,6 +309,9 @@ export function RagUsage({
           </b>
         </span>
       </div>
+      {data.mcp_repeats && (
+        <McpWindow stats={data.mcp_repeats} project={project} t={t} />
+      )}
       <details>
         <summary>
           {t("Что дали подсказки агентам", "Effect on agent workload")}
@@ -239,20 +332,31 @@ export function RagUsage({
         </p>
         <p>
           {t("Измеренные токены воркеров", "Measured worker tokens")}{" "}
-          {known ? n(sum("input") + sum("output")) : "—"} ·{" "}
-          {t("Охват замерами", "Measurement coverage")} {known}/
+          {known || partial ? n(sum("input") + sum("output")) : "—"} ·{" "}
+          {t("Полные замеры", "Complete measurements")} {known}/
           {sum("attempts")}
+          {partial > 0 && (
+            <>
+              {" "}
+              ·{" "}
+              {t(
+                "Неполные замеры включены в расход",
+                "Partial measurements included in usage",
+              )}{" "}
+              {partial}
+            </>
+          )}
         </p>
         <p>
           {t(
-            "Сравнение требует минимум трёх успешных запусков с подсказками и трёх с выключенным RAG в каждом сопоставимом наборе. Учитываются проект, модель, категория, роль, сложность, риск, режим и число путей. Из медианы расхода без RAG вычитаем фактические токены сопоставленных запусков. Неполные замеры, повторы и автоматические ревью исключены. Это наблюдение по выборке, не итоговая экономия подписки.",
-            "Each matched group requires three successful runs with context and three with RAG explicitly off. Matching includes project, model, category, role, complexity, risk, mode and path count. We subtract observed tokens from the median baseline multiplied by matched runs. Partial samples, retries and automated reviews are excluded. This is a sample estimate, not subscription savings.",
+            "Сравнение требует минимум трёх положительно оценённых запусков с подсказками и трёх с выключенным RAG. Учитываются регистрация проекта, ревизия, модель, категория, роль, сложность, риск, режим и число путей. Из медианы расхода без RAG вычитаем фактические токены сопоставленных запусков. Неполные замеры, повторы и автоматические ревью исключены. Это наблюдение по выборке, не итоговая экономия подписки.",
+            "Each matched group requires three positively evaluated runs with context and three with RAG explicitly off. Matching includes project registration, revision, model, category, role, complexity, risk, mode and path count. We subtract observed tokens from the median baseline multiplied by matched runs. Partial samples, retries and automated reviews are excluded. This is a sample estimate, not subscription savings.",
           )}
         </p>
         <small>
           {t(
-            "Счётчики относятся к подготовке контекста агентов. Доля отобранных ссылок не измеряет экономию токенов. Снимок отражает последний обход Git, перед выдачей ревизия проверяется заново.",
-            "Counters cover agent context selection. The fraction of references selected does not measure token savings. Snapshots show the last Git scan. Each lookup checks the revision again.",
+            "Счётчики относятся к подготовке контекста агентов. Доля отобранных ссылок не измеряет экономию токенов. Снимок отражает последний обход Git или папки, перед выдачей ревизия проверяется заново.",
+            "Counters cover agent context selection. The fraction of references selected does not measure token savings. Snapshots show the last Git or folder scan. Each lookup checks the revision again.",
           )}
         </small>
       </details>

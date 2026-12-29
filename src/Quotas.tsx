@@ -149,20 +149,20 @@ export function Quotas({
       <section className="card pad quota">
         <h3>Kimi Code</h3>
         <p>
-          {t("Запуски воркеров за 5 ч", "Worker attempts in 5 h")} ·{" "}
+          {t("Попытки воркеров за 5 ч", "Worker attempts in 5 h")} ·{" "}
           {project || t("все проекты", "all projects")}
           <br />
           Kimi {recent("kimi")} · Codex {recent("codex")} · Strata{" "}
           {recent("strata")}
         </p>
         <small>
-          {t("Последний запуск Kimi", "Last Kimi attempt")} ·{" "}
+          {t("Последняя попытка Kimi", "Last Kimi attempt")} ·{" "}
           {lastKimi ? date(lastKimi, t) : "—"}
         </small>
         <small>
           {t(
-            "Включая неудачные попытки. Чаты не учтены. Лимиты общие для подписки.",
-            "Includes failed attempts. Excludes chats. Quotas are subscription-wide.",
+            "Включая остановленные до отправки. Чаты не учтены. Лимиты общие для подписки.",
+            "Includes attempts stopped before dispatch. Excludes chats. Quotas are subscription-wide.",
           )}
         </small>
         <div className="row wrap">

@@ -65,6 +65,8 @@ export type GitTask = {
   changed: string[] | null;
   paths?: string[] | null;
   commit: string | null;
+  rollback?: string | null;
+  pending_rollback?: string | null;
   tests: { exit: number }[];
   approval: string | null;
 };

@@ -209,6 +209,22 @@ fn open_console(window: WebviewWindow) {
         });
 }
 
+// GTK's positionless context menu uses the root window. On Wayland that
+// window is not a valid popup parent. Use the focused toplevel and coordinates
+// in logical pixels relative to its own GDK surface, also for HiDPI.
+#[cfg(target_os = "linux")]
+fn menu_position(window: &WebviewWindow) -> tauri::LogicalPosition<i32> {
+    use gtk::prelude::*;
+    let pointer = window.gtk_window().ok().and_then(|gtk_window| {
+        let surface = gtk_window.window()?;
+        let device = surface.display().default_seat()?.pointer()?;
+        let (_, x, y, _) = surface.device_position(&device);
+        (x >= 0 && x < surface.width() && y >= 0 && y < surface.height()).then_some((x, y))
+    });
+    let (x, y) = pointer.unwrap_or((24, 48));
+    tauri::LogicalPosition::new(x, y)
+}
+
 pub fn tab_action(window: WebviewWindow, url: &Url) {
     let Some(action) = parse_action(url) else {
         return;
@@ -223,8 +239,19 @@ pub fn tab_action(window: WebviewWindow, url: &Url) {
         // The page can open a menu only. The operator selects an action in native UI.
         Action::Menu => {
             if let Some(menu) = window.menu() {
-                let _ = window.popup_menu(&menu);
+                #[cfg(target_os = "linux")]
+                let opened = window.popup_menu_at(&menu, menu_position(&window));
+                #[cfg(not(target_os = "linux"))]
+                let opened = window.popup_menu(&menu);
+                if opened.is_ok() {
+                    return;
+                }
             }
+            window
+                .dialog()
+                .message("Не удалось открыть меню приложения")
+                .parent(&window)
+                .show(|_| {});
             return;
         }
         Action::Theme(theme) => {

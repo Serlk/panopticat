@@ -109,6 +109,10 @@ export default function OrderCenter({
     failed: t("Запуск завершился ошибкой", "Run failed"),
     review: t("Ожидает независимого ревью", "Awaiting independent review"),
     waiting: t("Нет доступного исполнителя", "Waiting for a provider"),
+    uncertain: t(
+      "Исход запроса неизвестен · повтор заблокирован",
+      "Request outcome unknown · retry blocked",
+    ),
     dependency: t("Ожидает зависимость", "Waiting for dependency"),
     unknown: t("Связанная задача вне снимка", "Dependency outside snapshot"),
     git: t(
@@ -196,8 +200,8 @@ export default function OrderCenter({
       action === "triage" &&
       !confirm(
         t(
-          "Отправить на узел Strata только номера в списке, типы замечаний, стадии и возраст до 40 наблюдений?",
-          "Send only list positions, issue types, stages and ages of up to 40 observations to the Strata node?",
+          "Отправить на Strata GPU только номера в списке, типы замечаний, стадии и возраст до 40 наблюдений?",
+          "Send only list positions, issue types, stages and ages of up to 40 observations to Strata GPU?",
         ),
       )
     )
@@ -305,7 +309,7 @@ export default function OrderCenter({
         <section className="card pad row wrap">
           <ScanSearch size={18} />
           <div className="spacer">
-            <strong>Strata · GPU</strong>
+            <strong>Strata · Strata GPU</strong>
             <br />
             <small>
               {t(

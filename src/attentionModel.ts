@@ -1,3 +1,4 @@
+import { replayBlocked } from "./delivery.ts";
 import { dependencySatisfied } from "./dependencies.ts";
 import type { Data, Project } from "./api";
 import type { Task } from "./types";
@@ -16,6 +17,8 @@ export type AttentionTask = Pick<
   | "status"
   | "source"
   | "retry"
+  | "delivery"
+  | "replay_blocked"
   | "reason"
   | "depends_on"
   | "tests"
@@ -38,6 +41,7 @@ type Detail =
   | "tests_missing"
   | "tests_failed"
   | "provider"
+  | "uncertain"
   | "dependency"
   | "queue_paused"
   | "project_paused"
@@ -126,7 +130,11 @@ export function attentionItems({
         add("failed", "failed", task.reason ?? undefined);
         break;
       case "WAITING_FOR_PROVIDER":
-        add("blocked", "provider", task.reason ?? undefined);
+        add(
+          "blocked",
+          replayBlocked(task) ? "uncertain" : "provider",
+          task.reason ?? undefined,
+        );
         break;
       case "BLOCKED":
         add("blocked", "blocked");

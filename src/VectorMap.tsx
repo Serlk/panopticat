@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Cpu,
   LocateFixed,
@@ -10,10 +16,12 @@ import {
 } from "lucide-react";
 import { api, type T } from "./api";
 import "./vectorMap.css";
+import { bindPinch } from "./pinch";
 
 type Source = { path: string; line: number; end_line: number };
 type Dot = Partial<Source> & {
   kind: string;
+  cluster?: number;
   symbol?: string;
   x: number;
   y: number;
@@ -24,6 +32,11 @@ type Result = {
   project: string;
   revision: string;
   dimensions: number;
+  active?: string;
+  generation?: string;
+  choices?: string[];
+  epoch?: number;
+
   encoded: number;
   total: number;
   points: Dot[];
@@ -50,6 +63,12 @@ const file = (p: Dot) => p.path?.split("/").at(-1) ?? "";
 const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(v, hi));
 const initial = { z: 1, x: 0, y: 0 };
+function scaled(v: typeof initial, factor: number, x = 0, y = 0) {
+  const z = clamp(v.z * factor, 1, 7);
+  return z <= 1
+    ? initial
+    : { z, x: x + ((v.x - x) * z) / v.z, y: y + ((v.y - y) * z) / v.z };
+}
 function layout(points: Dot[]) {
   const xs = points.map((p) => p.x),
     ys = points.map((p) => p.y);
@@ -150,6 +169,7 @@ function Scatter({
   );
   const active = hover ?? focus;
   const keys = [...new Set(points.map((p) => p.kind))];
+  const [groups, group] = useState(false);
   const [showFind, setShowFind] = useState(false);
   const matches = points
     .map((p, i) => ({ p, i }))
@@ -164,29 +184,46 @@ function Scatter({
     over(undefined);
     setShowFind(false);
   }
-  function zoom(factor: number, x = 0, y = 0) {
-    setView((v) => {
-      const z = clamp(v.z * factor, 1, 7);
-      return z <= 1
-        ? initial
-        : { z, x: x + ((v.x - x) * z) / v.z, y: y + ((v.y - y) * z) / v.z };
-    });
+  const lastView = useRef(view);
+  useLayoutEffect(() => {
+    lastView.current = view;
+  }, [view]);
+  function zoom(factor: number) {
+    setView((v) => scaled(v, factor));
   }
   useEffect(() => {
     const svg = chart.current!;
+    const position = (cx: number, cy: number) => {
+      const matrix = svg.getScreenCTM();
+      if (!matrix) return;
+      const point = new DOMPoint(cx, cy).matrixTransform(matrix.inverse());
+      return { x: point.x - 310, y: point.y - 204 };
+    };
+    const cleanup = bindPinch(
+      svg,
+      (cx, cy) => {
+        const pt = position(cx, cy);
+        if (!pt) return;
+        drag.current = null;
+        over(undefined);
+        const start = lastView.current;
+        return (k) => setView(scaled(start, k, pt.x, pt.y));
+      },
+      true,
+    );
     function wheel(e: WheelEvent) {
+      if (e.ctrlKey) return;
       e.preventDefault();
-      const pos = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-        svg.getScreenCTM()!.inverse(),
-      );
-      zoom(
-        Math.exp(clamp(-e.deltaY * 0.006, -0.4, 0.4)),
-        pos.x - 310,
-        pos.y - 204,
-      );
+      const pt = position(e.clientX, e.clientY);
+      if (!pt) return;
+      const factor = Math.exp(clamp(-e.deltaY * 0.006, -0.4, 0.4));
+      setView((v) => scaled(v, factor, pt.x, pt.y));
     }
     svg.addEventListener("wheel", wheel, { passive: false });
-    return () => svg.removeEventListener("wheel", wheel);
+    return () => {
+      cleanup();
+      svg.removeEventListener("wheel", wheel);
+    };
   }, []);
   return (
     <div className="vm-body">
@@ -230,6 +267,10 @@ function Scatter({
             role="group"
             aria-label={t("Проекция векторов", "Vector projection")}
             onPointerDown={(e) => {
+              if (!e.isPrimary) {
+                drag.current = null;
+                return;
+              }
               drag.current = {
                 x: e.clientX,
                 y: e.clientY,
@@ -306,6 +347,14 @@ function Scatter({
               return (
                 <g
                   className="vm-dot"
+                  opacity={
+                    groups &&
+                    current.cluster &&
+                    p.cluster !== current.cluster &&
+                    i !== focus
+                      ? 0.16
+                      : 1
+                  }
                   key={i}
                   transform={"translate(" + xy.x + "," + xy.y + ")"}
                   role="button"
@@ -457,6 +506,21 @@ function Scatter({
         <div className="vm-focus">
           <small style={{ color: color(current) }}>{kind(current.kind)}</small>
           <b>{current.symbol || file(current) || question}</b>
+          {current.cluster && (
+            <button
+              title={t(
+                "Взаимные соседи в 256 измерениях. Зависимость не подтверждена.",
+                "Mutual neighbors in 256 dimensions. No dependency inferred.",
+              )}
+              aria-pressed={groups}
+              onClick={() => group(!groups)}
+            >
+              {groups
+                ? t("Все группы", "All groups")
+                : t("Подсветить группу", "Highlight cluster")}{" "}
+              · {points.filter((p) => p.cluster === current.cluster).length}
+            </button>
+          )}
           {current.path && (
             <code>
               {current.path} · L{current.line}
@@ -556,7 +620,7 @@ export default function VectorMap(props: Props) {
   const [pending, wait] = useState(false);
   const [message, hint] = useState("");
   const ref = useRef<AbortController | undefined>(undefined);
-  async function load(query: string) {
+  async function load(query: string, generation?: string) {
     ref.current?.abort();
     const c = new AbortController();
     ref.current = c;
@@ -565,7 +629,7 @@ export default function VectorMap(props: Props) {
     try {
       const res = await api<Reply>(
         "vector-map/" + encodeURIComponent(pid),
-        { query },
+        { query, generation },
         csrf,
         c.signal,
       );
@@ -620,11 +684,34 @@ export default function VectorMap(props: Props) {
   }, [pid, csrf]);
   return (
     <>
+      {result?.data.choices && result.data.choices.length > 1 && (
+        <div className="row wrap">
+          <small>{t("Версия на карте", "Map version")}</small>
+          {result.data.choices.map((g) => (
+            <button
+              type="button"
+              key={g}
+              aria-pressed={g === result.data.generation}
+              disabled={pending}
+              onClick={() => {
+                change("");
+                void load("", g);
+              }}
+            >
+              {g === result.data.active
+                ? t("Действующая", "Active")
+                : t("Сравнить", "Compare")}{" "}
+              · {g.slice(0, 9)}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         className="vm-query"
         onSubmit={(ev) => {
           ev.preventDefault();
-          if (!pending && text.trim()) void load(text.trim());
+          if (!pending && text.trim())
+            void load(text.trim(), result?.data.generation);
         }}
       >
         <input
@@ -661,7 +748,12 @@ export default function VectorMap(props: Props) {
       {message && <p role="status">{message}</p>}
       {result?.data.points.length ? (
         <Scatter
-          key={result.data.revision + result.question + result.data.encoded}
+          key={
+            result.data.revision +
+            result.question +
+            result.data.encoded +
+            result.data.generation
+          }
           {...props}
           {...result}
         />

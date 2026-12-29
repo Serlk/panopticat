@@ -16,6 +16,10 @@ export const scopes = [
   "command",
   "repositories",
   "order",
+  "memory",
+  "vectors",
+  "lab",
+  "efficiency",
 ] as const;
 
 type Filters = {
@@ -78,6 +82,8 @@ function taskText(task: Task) {
     task.session,
     task.reason,
     task.routing_reason,
+    task.rollback,
+    task.pending_rollback,
     task.changed.join(" "),
   ].join(" ");
 }
@@ -170,7 +176,8 @@ export function filterData(
         (["QUEUED", "RUNNING"].includes(task.status) && !task.iterations))
     )
       return false;
-    if (scope === "graph" && graphProjects.has(task.project)) return true;
+    if (!query.length || (scope === "graph" && graphProjects.has(task.project)))
+      return true;
 
     const events = eventsByTask.get(task.task_id) || [];
     return matches(
@@ -201,7 +208,8 @@ export function filterData(
           .filter(
             (event) =>
               event.source === "codex" &&
-              matches(projectNames.get(event.project_id), eventText(event)),
+              (!query.length ||
+                matches(projectNames.get(event.project_id), eventText(event))),
           )
           .map((event) => event.agent_id)
       : [],
@@ -210,7 +218,10 @@ export function filterData(
     if (status && scope !== "events" && statuses.get(event.task_id) !== status)
       return false;
     if (scope === "events")
-      return matches(projectNames.get(event.project_id), eventText(event));
+      return (
+        !query.length ||
+        matches(projectNames.get(event.project_id), eventText(event))
+      );
     if (scope === "agents")
       return codexAgents.has(event.agent_id) || taskIds.has(event.task_id);
     if (scope === "overview" && query.length) return taskIds.has(event.task_id);

@@ -33,16 +33,152 @@ try {
   }
 
   await page.locator(".advanced-toggle").click();
+  await visit("Активность");
+  await page.locator('.view-switch [data-view="2"]').first().click();
+  const agents = page
+    .locator("section.pointer")
+    .filter({ hasText: "codex · 0" });
+  await agents.getByText(/TASK_PROGRESS worker-check/).waitFor();
+  const supervised = page
+    .locator(".supervisor .super-line")
+    .filter({ hasText: "worker-check" });
+  assert.equal(await supervised.count(), 1);
+  assert.equal(
+    await page
+      .locator(".supervisor .super-line")
+      .filter({ hasText: "extract" })
+      .count(),
+    0,
+  );
   await visit("Квоты и расход");
   const rag = page.locator(".rag-usage");
   await rag.getByText("Память проектов и RAG").waitFor();
   await rag.getByRole("button", { name: /Индекс проектов/ }).click();
+  await rag.getByText(/MCP · получено из общего вычисления/).waitFor();
+  const windowStats = rag.locator("[data-mcp-window]");
+  await windowStats.locator("summary").click();
+  assert.deepEqual(await windowStats.locator("b").allTextContents(), [
+    "5",
+    "1",
+    "2",
+  ]);
+  assert.deepEqual(await windowStats.locator("strong").allTextContents(), [
+    "1",
+    "1",
+    "1",
+    "1",
+  ]);
+  await windowStats.locator("summary").click();
   await rag.getByText("Что дали подсказки агентам").click();
   await rag.getByText(/Повторные чтения страниц/).waitFor();
   await page.getByText("Учтено токенов", { exact: true }).waitFor();
   await page.getByText("Как считается экономия", { exact: true }).click();
-  await page.getByText(/Сравниваем только положительно/).waitFor();
+  await page.locator("[data-consultation-note]").waitFor();
+  for (const [label, tokens] of [
+    ["авторазбор ошибок", "38"],
+    ["короткий запрос", "5"],
+  ]) {
+    const gpu = page
+      .locator(".model-usage tr")
+      .filter({ hasText: "Tesla P100 · " + label });
+    assert.equal(await gpu.locator("td b").innerText(), tokens);
+  }
+  const advice = page
+    .locator(".model-usage tr")
+    .filter({ hasText: "Strata · ответ по памяти" });
+  assert.match(await advice.innerText(), /glimmer-gsq-rco-iq3_xxs/);
+  assert.equal(await advice.locator("td b").innerText(), "49");
+  const diagnostics = page.locator('[data-strata-usage="worker"]');
+  await diagnostics.locator("summary").click();
+  assert.match(await diagnostics.innerText(), /Лимит ответа · 1/);
+  assert.match(await diagnostics.innerText(), /Ответы со счётчиком · 1\/2/);
+  assert.deepEqual(
+    (await diagnostics.locator("strong").allTextContents()).map((s) =>
+      s.replace(/\s/g, ""),
+    ),
+    ["2/2", "8192/27648", "1·64Б", "4"],
+  );
+  await diagnostics.locator("summary").click();
+  const costs = page.locator("[data-delegation]");
+  const requested = page
+    .locator(".model-usage tr")
+    .filter({ hasText: "Модель запроса · gpt-0-fixture" });
+  assert.equal(await requested.count(), 1);
+  assert.match(await requested.innerText(), /Назначение · нет данных/);
+  const modelCoverage = page.locator("[data-model-coverage]");
+  await modelCoverage.locator("summary").click();
+  assert.match(
+    await modelCoverage.innerText(),
+    /Модель указана клиентом · 1\//,
+  );
+  assert.match(await modelCoverage.innerText(), /Несколько моделей · 0/);
+  await modelCoverage.locator("summary").click();
+  assert.equal(await requested.locator("td").first().innerText(), "140");
+  assert.match(await costs.innerText(), /Модель запроса Codex известна · 1/);
+  assert.match(
+    await costs.innerText(),
+    /Сначала Codex · 510 · Полный учёт Codex 5\/5/,
+  );
+  assert.match(
+    await costs.innerText(),
+    /Попытки без названия модели Codex · 1/,
+  );
+  assert.match(await costs.innerText(), /Модель неизвестна или менялась · 1/);
+  await costs.getByText(/Для каждой группы берём/).waitFor();
+  assert.match(
+    await page.locator(".model-usage > .token-summary").innerText(),
+    /Доп. расход Codex · оценка\s+≈ 100/,
+  );
+  assert.match(await costs.innerText(), /Полный учёт Codex 5\/5/);
+  assert.match(
+    await costs.innerText(),
+    /Меньше трёх принятых с одной из сторон · 1/,
+  );
+  assert.deepEqual(await costs.locator("tbody td").allTextContents(), [
+    "3 / 3",
+    "Оценка · 300",
+    "3 / 4",
+    "Замер · 400",
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
   await visit("Порядок");
+  const advisor = page.getByRole("region", { name: "Оптимизация RAG" });
+  await advisor.getByRole("button", { name: "По ожиданию" }).click();
+  const replay = advisor.locator(".rag-replay");
+  await replay.locator("summary").click();
+  assert.match(await replay.innerText(), /синтетических данных/);
+  const runs = replay.locator(".replay-runs > div");
+  assert.deepEqual(
+    await runs
+      .first()
+      .locator("dd")
+      .allTextContents()
+      .then((values) => values.slice(0, 4)),
+    ["2/5", "0/300", "10/10", "0/5"],
+  );
+  assert.match(await runs.last().innerText(), /CPU · текстовый поиск/);
+  assert.equal(await replay.locator("button").count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await replay.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth &&
+        el.getBoundingClientRect().right <= innerWidth,
+    ),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await replay.locator("summary").click();
+  const pattern = advisor.locator(".rag-pattern").filter({ hasText: "9.00 с" });
+  await pattern.locator("summary").click();
+  await pattern.getByText(/Точные повторы · 5/).waitFor();
+  assert.ok(!(await advisor.textContent()).includes("PrivateProbe77"));
+  await advisor.getByRole("button", { name: "По частоте" }).click();
   const order = page.locator(".order-center");
   await order.locator(".local-order").getByText("Локальный анализ").waitFor();
   const issue = order.locator("article").filter({ hasText: "Лишние пробелы" });
@@ -52,8 +188,12 @@ try {
     .getByText("EmbeddingGemma · NPU")
     .waitFor();
   await order.locator(".local-order").getByText("Похожие задачи").waitFor();
-  await page.keyboard.press("Control+Shift+f");
-  const memory = page.getByRole("dialog", { name: "Память проекта" });
+  await order
+    .locator(".local-order")
+    .getByText(/Нет доступа к локальному сокету NPU/)
+    .waitFor();
+  await page.keyboard.press("Control+f");
+  const memory = page.getByRole("region", { name: "Память проекта" });
   await memory.getByRole("searchbox").fill("app.py");
   await memory.getByRole("button", { name: "Найти", exact: true }).click();
   await memory.locator("summary").filter({ hasText: "app.py" }).first().click();
@@ -174,7 +314,7 @@ try {
   await memory.getByRole("searchbox").fill("какой момент у кедра");
   await memory.getByRole("button", { name: "Найти", exact: true }).click();
   await memory.getByText("245 Н·м").waitFor();
-  await memory.getByRole("button", { name: "Закрыть", exact: true }).click();
+  await page.keyboard.press("Alt+ArrowLeft");
   await memory.waitFor({ state: "detached" });
   await order.locator(".local-order summary").click();
   await order
@@ -202,6 +342,21 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await choose("Project", "Все проекты");
   await visit("Провайдеры");
+  const p100 = page
+    .locator(".center-provider")
+    .filter({ hasText: "Tesla P100" });
+  await p100.getByText(/Авторазбор ошибок разрешён/).waitFor();
+  assert.match(await p100.innerText(), /125 W · 12 s/);
+  assert(
+    await p100
+      .getByRole("button", { name: "Подключить", exact: true })
+      .isDisabled(),
+  );
+  const strata = page.locator(".center-provider").filter({ hasText: "Strata" });
+  await strata.getByText(/Восстановите доступ на узле и нажмите/).waitFor();
+  await strata
+    .getByRole("button", { name: "Проверить", exact: true })
+    .waitFor();
   const node = page.locator(".strata-node");
   await node.getByText("Strata GPU", { exact: true }).waitFor();
   await node.getByText("Блокировка Steam").waitFor();
@@ -209,10 +364,16 @@ try {
   assert.equal(await node.locator("button:disabled").count(), 4);
   await node.getByText(/Нет общей блокировки/).waitFor();
   await node.getByText("43 °C").waitFor();
+  await node.getByText(/Служба ждёт записи результата в базу/).waitFor();
+  assert.match(await node.getByRole("status").innerText(), /Запрос блокировки/);
   const kimi = page
     .locator(".center-provider")
     .filter({ hasText: "Kimi Code" });
   await kimi.waitFor();
+  const states = kimi.locator(".delivery-counts");
+  await states.locator("summary").click();
+  assert.match(await states.innerText(), /Исход запроса неизвестен · 1/);
+  await states.locator("summary").click();
   await kimi.getByRole("button", { name: "Подключить", exact: true }).waitFor();
   await kimi.getByRole("button", { name: "Подключить", exact: true }).click();
   await kimi.getByRole("button", { name: "Отключить", exact: true }).waitFor();
@@ -220,6 +381,26 @@ try {
   await kimi.getByRole("button", { name: "Подключить", exact: true }).waitFor();
 
   await visit("Центр задач");
+  const lost = page
+    .locator(".center-job")
+    .filter({ hasText: "Synthetic lost reply" });
+  await lost.locator("summary").getByText("Исход запроса неизвестен").waitFor();
+  await lost.locator("summary").click();
+  await lost.getByText(/Повтор заблокирован/).waitFor();
+  assert.match(
+    await lost.locator("[data-kimi-diagnostic]").innerText(),
+    /Код завершения процесса 17 .*разрешение имени .*не зафиксировано .*stderr/,
+  );
+  assert.match(
+    await lost.locator("[data-attempt-meter]").innerText(),
+    /Назначение · kimi-fixture .*Модель запроса · нет данных .*Токены · —/,
+  );
+  await page.reload();
+  const more = page.locator(".advanced-toggle");
+  if ((await more.getAttribute("aria-expanded")) === "false")
+    await more.click();
+  await visit("Центр задач");
+  await lost.locator("summary").getByText("Исход запроса неизвестен").waitFor();
   const openJob = () =>
     page
       .locator(".center-view")
@@ -341,6 +522,26 @@ try {
   await draftJob.getByText("CANCELLED", { exact: true }).waitFor();
   await page.locator("nav [data-page='3']").click();
   await page.locator(".view-switch").getByLabel("Канбан").click();
+  await page
+    .locator(".board")
+    .getByText("Исход неизвестен · повтор заблокирован")
+    .click();
+  const inspector = page.locator(".worker-inspector .drawer");
+  await inspector.getByText(/Повтор заблокирован/).waitFor();
+  assert.match(
+    await inspector.locator("[data-kimi-diagnostic]").innerText(),
+    /Код завершения процесса 17 .*разрешение имени/,
+  );
+  await inspector.getByText("• synthetic", { exact: true }).waitFor();
+  page.once("dialog", (dialog) => dialog.accept());
+  await inspector.getByRole("button", { name: "Отмена", exact: true }).click();
+  await inspector.getByText("CANCELLED", { exact: true }).first().waitFor();
+  await inspector.getByText(/Повтор заблокирован/).waitFor();
+  assert.equal(
+    await inspector.getByRole("button", { name: "Повторить" }).count(),
+    0,
+  );
+  await page.keyboard.press("Escape");
   await page.getByText("Новая задача", { exact: true }).click();
   const editor = page.locator(".editor");
   await editor
@@ -397,6 +598,12 @@ try {
   await reader.goto(base);
   console.log((await reader.locator("pre").innerText()).split(" ").at(-1));
   await reader.locator(".advanced-toggle").click();
+  await reader
+    .locator("nav")
+    .getByRole("button", { name: "Квоты и расход", exact: true })
+    .click();
+  await reader.locator(".rag-usage").waitFor();
+  assert.equal(await reader.locator("[data-mcp-window]").count(), 0);
   await reader
     .locator("nav")
     .getByRole("button", { name: "Провайдеры", exact: true })

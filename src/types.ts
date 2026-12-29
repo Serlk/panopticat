@@ -1,13 +1,18 @@
 export type ProviderMetrics = Record<string, string | number>;
 
 export type ProviderAttempt = {
+  kimi_diagnostic?: import("./delivery").KimiDiagnostic;
+  attribution?: import("./delivery").Attribution;
+  tokens?: number | null;
+  complete?: boolean;
+  delivery?: import("./delivery").Delivery;
   provider: string;
   at: number;
   reason: string | null;
   end?: number;
 };
 
-export type Task = {
+export type Task = import("./delivery").DeliveryStatus & {
   rating?: number | null;
   result_stamp?: string;
   assessment?: string;
@@ -43,6 +48,15 @@ export type Task = {
   operator_ack?: string | null;
   test_configured?: boolean;
   partial_snapshot?: boolean;
+  related_reads?: {
+    source?: "NPU" | "CACHE" | "TEXT";
+    task_id: string;
+    classification: "POSSIBLE_DUPLICATE" | "RELATED_TASK" | "STALE_RESULT";
+    differences: string[];
+    lexical: number;
+    cosine: number | null;
+    score: number;
+  }[];
   origin_turn?: string | null;
   folder_scope?: string[] | null;
   omitted_links?: number;
@@ -52,6 +66,8 @@ export type Task = {
   inBytes: number;
   outBytes: number;
   commit: string | null;
+  rollback?: string | null;
+  pending_rollback?: string | null;
   source?: string;
   parent_id?: string | null;
   planning_parent?: string;

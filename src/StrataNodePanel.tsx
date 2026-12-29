@@ -37,6 +37,18 @@ export function StrataNodePanel({
       "No shared admission lock for the node and client. Switching is unavailable.",
     ),
     busy: t("Узел занят", "Node is busy"),
+    storage_busy: t(
+      "Не удалось записать этап операции. Проверьте свободное место и доступность базы.",
+      "Could not save the operation stage. Check free space and database availability.",
+    ),
+    release_unknown: t(
+      "Освобождение GPU не подтверждено. Требуется сверка.",
+      "GPU release was not confirmed. Reconciliation required.",
+    ),
+    barrier_unknown: t(
+      "Узел не подтвердил состояние блокировки. Требуется сверка.",
+      "The node did not confirm the lock state. Reconciliation required.",
+    ),
     game_active: t("Узел занят игрой Steam", "Steam owns the node"),
     low_free_vram: t(
       "Недостаточно свободной видеопамяти",
@@ -47,8 +59,8 @@ export function StrataNodePanel({
       "Model readiness not verified",
     ),
     PROFILE_UNSUPPORTED: t(
-      "Нужен профиль compact или auto 32K",
-      "Requires compact or auto 32K",
+      "Модель или профиль узла не совпадает с настройкой Panopticat 32K",
+      "Model or node profile does not match the Panopticat 32K setting",
     ),
     STANDBY: t(
       "Модель выгружена до следующего рабочего запроса.",
@@ -80,7 +92,16 @@ export function StrataNodePanel({
   const physical = (v?: number, suffix = "") =>
     v == null ? "—" : Math.round(v).toLocaleString() + suffix;
   const metrics = [
-    [t("Профиль", "Profile"), x.profile || "—"],
+    [t("Профиль узла", "Node profile"), x.profile || "—"],
+    ...(node.expected_model
+      ? [
+          [t("Ожидаемая модель", "Expected model"), node.expected_model],
+          [
+            t("Ожидаемый профиль", "Expected profile"),
+            node.expected_profile || "—",
+          ],
+        ]
+      : []),
     [t("Служба", "Service"), x.service || "—"],
     [
       t("Модель", "Model"),
@@ -179,6 +200,14 @@ export function StrataNodePanel({
           {op.operation_id.slice(0, 10)} · {dateTime(op.updated)}{" "}
           {reasons[op.reason] || op.reason}
         </p>
+      )}
+      {node.receipt_pending && (
+        <small role="alert">
+          {t(
+            "Служба ждёт записи результата в базу. Показан последний сохранённый этап. Повторно переключать GPU не нужно.",
+            "Waiting to save the outcome. Showing the last saved stage. Do not retry the GPU switch.",
+          )}
+        </small>
       )}
       {failed && (
         <small role="alert">

@@ -61,3 +61,24 @@
     display: none;
   }
 }
+.task-output {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: 6px;
+}
+.task-output [role="status"] {
+  display: flex;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-output strong {
+  color: var(--fg);
+}
+.task-output pre {
+  margin: 6px 0 0;
+}
+.dock-rows .row:has(.task-output) {
+  flex-wrap: wrap;
+}

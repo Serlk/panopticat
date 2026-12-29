@@ -1,3 +1,7 @@
+import { TrainingStarts } from "./trainingStarts";
+import { awaitingDispatch } from "./delivery";
+import { useSnapshot } from "./centerApi";
+import { monitorReader, monitorRefresh, eventBatch } from "./monitorRefresh";
 import { archivedTurn, observations } from "./orderModel";
 import { Palette } from "./Palette";
 import { Attention } from "./Attention";
@@ -6,13 +10,13 @@ import { attentionItems } from "./attentionModel";
 import { Picker, projectOptions, numbers } from "./Picker";
 import { filterData, scopes } from "./filter";
 import { dependencySatisfied } from "./dependencies";
+import { RagAdvisor } from "./RagAdvisor";
 import { Supervisor } from "./Supervisor";
 import { Quotas } from "./Quotas";
 import { createRoot } from "react-dom/client";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   Activity as Pulse,
-  BookOpen,
   LayoutDashboard,
   FolderGit2,
   Bot,
@@ -44,6 +48,10 @@ import {
   Terminal,
   GitPullRequest,
   ScanSearch,
+  FlaskConical,
+  ChartNoAxesCombined,
+  MemoryStick,
+  BookOpen,
 } from "lucide-react";
 import {
   api,
@@ -86,9 +94,12 @@ import "./workspace.css";
 import { providerEvents, gitEvents } from "./providerModel";
 const ProvidersCenter = lazy(() => import("./ProvidersCenter"));
 const GitCenter = lazy(() => import("./GitCenter"));
+const CodexMemory = lazy(() => import("./CodexMemory"));
 const Memory = lazy(() => import("./Memory"));
+const SkillLibrary = lazy(() => import("./SkillLibrary"));
 const OrderCenter = lazy(() => import("./OrderCenter"));
 const Graph = lazy(() => import("./Graph"));
+const ModelLab = lazy(() => import("./ModelLab"));
 import VehicleDemo from "./GameEntry";
 const icons = [
   LayoutDashboard,
@@ -105,8 +116,15 @@ const icons = [
   Terminal,
   GitPullRequest,
   ScanSearch,
+  Search,
+  Network,
+  FlaskConical,
+  ChartNoAxesCombined,
+  MemoryStick,
+  BookOpen,
 ];
 const alerts = [
+  "RAG_OPTIMIZATION_READY",
   "TASK_COMPLETED",
   "REVIEW_REQUESTED",
   "CONFIRMATION_REQUIRED",
@@ -160,13 +178,13 @@ function App() {
   const [boardTurns, setBoardTurns] = useState(localStorage.boardTurns === "1");
   const [quick, quickCreate] = useState(false);
   const [more, setMore] = useState(false);
-  const [memoryOpen, setMemoryOpen] = useState<boolean | "vectors">(false);
   const [attentionOpen, setAttentionOpen] = useState(false);
   const [scanning, scan] = useState(false),
     [scanCount, scanned] = useState<number>();
   const [dock, setDock] = useState(false),
     [notice, report] = useState("");
   const drafts = useTaskDrafts();
+  const [trainingStarts] = useState(() => new TrainingStarts());
   const desktop = window.__PANOPTICAT_DESKTOP__;
   const store = "pc.workspace.v1." + (desktop || "web");
   const [space, act] = useReducer(reduceSpace, store, (key) =>
@@ -271,6 +289,45 @@ function App() {
   );
   const manage = session?.role === "control";
   const allowed = !!session && session.role !== "pending";
+  const memoryNotices = useSnapshot<{
+    events: { id: string; pid: number | null; code: string }[];
+  }>(allowed && !locked ? "codex-memory/notices" : "", 0, 30_000);
+  const seenMemory = useRef(new Set<string>());
+  useEffect(() => {
+    const events = memoryNotices.data?.events;
+    if (!events?.length) return;
+    const fresh = events.filter((event) => !seenMemory.current.has(event.id));
+    seenMemory.current = new Set(events.map((event) => event.id));
+    if (!fresh.length) return;
+    const labels: Record<string, string> = {
+      high: t("Высокий PSS клиента", "High client PSS"),
+      critical: t(
+        "После работы сохраните состояние и перезапустите клиент",
+        "Save state and restart the client after work",
+      ),
+      growth: t(
+        "Проверьте рост памяти в простое",
+        "Check memory growth while idle",
+      ),
+      children: t("Высокий PSS потомков", "High descendant PSS"),
+      pressure1: t("Мало доступной памяти", "Low available memory"),
+      pressure2: t("Критически мало памяти", "Critically low memory"),
+      stale: t("Замеры устарели", "Stale measurements"),
+    };
+    report(
+      t("Память", "Memory") +
+        " · " +
+        fresh
+          .slice(0, 3)
+          .map(
+            (event) =>
+              (event.pid ? "PID " + event.pid + " · " : "") +
+              labels[event.code],
+          )
+          .join(" · ") +
+        (fresh.length > 3 ? " +" + (fresh.length - 3) : ""),
+    );
+  }, [memoryNotices.data]);
   const labels =
     lang === "ru"
       ? [
@@ -288,6 +345,12 @@ function App() {
           "Центр задач",
           "Репозитории",
           "Порядок",
+          "Поиск по проекту",
+          "Карта векторов",
+          "Лаборатория моделей",
+          "Эффективность",
+          "Память",
+          "Навыки",
         ]
       : [
           "Overview",
@@ -304,15 +367,19 @@ function App() {
           "Command Center",
           "Repositories",
           "Housekeeping",
+          "Project search",
+          "Vector map",
+          "Model Lab",
+          "Efficiency",
+          "Memory",
+          "Skills",
         ];
+  const knowledge = page === 14 || page === 15;
+  const lab = page === 16 || page === 17;
+  const knowledgeLabel = t("Поиск и карта", "Search & map");
+  const monitor = useRef<ReturnType<typeof monitorRefresh<Data>> | null>(null);
   const refresh = useCallback(async () => {
-    try {
-      update(await api("monitor"));
-      fail("");
-    } catch (e) {
-      if (String(e).includes("401")) auth(undefined);
-      live(false);
-    }
+    await monitor.current?.refresh();
   }, []);
   useEffect(() => {
     document.documentElement.classList.toggle("light", light);
@@ -324,6 +391,7 @@ function App() {
   useEffect(() => {
     if (allowed) return;
     drafts.clear();
+    trainingStarts.clear();
     setAttentionOpen(false);
     quickCreate(false);
     setDock(false);
@@ -344,49 +412,97 @@ function App() {
   }, [allowed]);
   useEffect(() => {
     if (!allowed) return;
-    let es: EventSource,
-      alive = true,
-      debounce: number | undefined;
-    api("monitor")
-      .then((v) => {
-        if (!alive) return;
-        update(v);
-        es = new EventSource(
-          "/api/events?after=" + (v.events[0]?.event_id || 0),
-        );
-        es.onopen = () => live(true);
-        es.onerror = () => live(false);
-        es.onmessage = (ev) => {
-          const x: EventRow = JSON.parse(ev.data);
-          if (
-            JSON.parse(localStorage.notify || "[]").includes(x.event_type) &&
-            "Notification" in window &&
-            Notification.permission === "granted"
-          )
-            new Notification("Panopticat", {
-              body: x.event_type + " · " + (x.project_id || ""),
-            });
-          if (!debounce)
-            debounce = window.setTimeout(() => {
-              if (!document.hidden) refresh();
-              debounce = undefined;
-            }, 200);
-        };
-      })
-      .catch(() => auth(undefined));
+    let es: EventSource | undefined;
     const visibleRefresh = () => {
+      batch.cancel();
       if (!document.hidden) void refresh();
     };
+    const batch = eventBatch(visibleRefresh);
+    function openStream(v: Data) {
+      es = new EventSource("/api/events?after=" + (v.events[0]?.event_id || 0));
+      let connected = false;
+      es.onopen = () => {
+        live(true);
+        if (connected) {
+          visibleRefresh();
+          if (manage) window.dispatchEvent(new Event("panopticat:skill-scan"));
+        }
+        connected = true;
+      };
+      es.onerror = () => live(false);
+      es.onmessage = (ev) => {
+        const x: EventRow = JSON.parse(ev.data);
+        if (
+          manage &&
+          (x.sanitized_payload?.refresh === "skill_scan" ||
+            x.event_type === "SKILL_DUPLICATE_POLICY" ||
+            x.event_type.startsWith("SKILL_DUPLICATES_"))
+        )
+          window.dispatchEvent(new Event("panopticat:skill-scan"));
+        if (x.event_type === "RAG_OPTIMIZATION_READY" && manage)
+          report(
+            t(
+              "Готово ТЗ по RAG · Порядок",
+              "RAG specification ready · Housekeeping",
+            ),
+          );
+        if (
+          JSON.parse(localStorage.notify || "[]").includes(x.event_type) &&
+          "Notification" in window &&
+          Notification.permission === "granted"
+        )
+          new Notification("Panopticat", {
+            body:
+              (x.event_type === "RAG_OPTIMIZATION_READY"
+                ? t(
+                    "Готово ТЗ по RAG · Порядок",
+                    "RAG specification ready · Housekeeping",
+                  )
+                : x.event_type) +
+              " · " +
+              (x.project_id || ""),
+          });
+        if (!document.hidden) batch.notify();
+      };
+    }
+    const queue = monitorRefresh<Data>(
+      monitorReader((signal, version) =>
+        api("monitor", undefined, "", signal, { "X-Worker-Snapshot": version }),
+      ),
+      (v) => {
+        update(v);
+        fail("");
+        if (!es) openStream(v);
+        else live(es.readyState === EventSource.OPEN);
+      },
+      (error) => {
+        live(false);
+        if (
+          error instanceof Error &&
+          (error.message === "401" || error.message === "403")
+        ) {
+          queue.close();
+          auth(undefined);
+          update(undefined);
+        } else if (!es) {
+          fail(
+            t("Ожидание обновления панели…", "Waiting for dashboard update…"),
+          );
+        }
+      },
+      visibleRefresh,
+    );
+    monitor.current = queue;
+    void queue.refresh();
     document.addEventListener("visibilitychange", visibleRefresh);
-    const timer = setInterval(visibleRefresh, 6000);
     return () => {
-      alive = false;
+      queue.close();
+      monitor.current = null;
       es?.close();
       document.removeEventListener("visibilitychange", visibleRefresh);
-      clearInterval(timer);
-      clearTimeout(debounce);
+      batch.cancel();
     };
-  }, [allowed, refresh]);
+  }, [allowed, refresh, manage, t]);
   useEffect(() => {
     if (!allowed || !snapshot) return;
     const key = (ev: KeyboardEvent) => {
@@ -416,9 +532,16 @@ function App() {
         return;
       }
       if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.repeat) return;
-      if (ev.code === "KeyF" && ev.shiftKey && manage) {
+      if (ev.code === "KeyF" && manage) {
         ev.preventDefault();
-        setMemoryOpen(true);
+        if (page !== 14) show(14);
+        else {
+          const field = document.querySelector<HTMLInputElement>(
+            ".memory-input input, .memory-empty .picker input",
+          );
+          field?.focus();
+          field?.select();
+        }
         return;
       }
       if (
@@ -463,6 +586,7 @@ function App() {
         session?.csrf,
       );
       if (action === "logout") {
+        monitor.current?.close();
         auth(undefined);
         update(undefined);
         return true;
@@ -573,6 +697,10 @@ function App() {
     t("Задача, проект или исполнитель", "Task, project, or provider"),
     t("Репозиторий, ветка или путь", "Repository, branch, or path"),
     t("Замечание, проект или карточка", "Finding, project or card"),
+    "",
+    "",
+    t("Датасет, модель или задание", "Dataset, model, or job"),
+    t("Категория, модель или провайдер", "Category, model, or provider"),
   ];
   const showTaskFilters =
     !isCenter && scope !== "projects" && scope !== "settings";
@@ -636,9 +764,8 @@ function App() {
   );
   const selected = d.tasks.find((x) => x.task_id === id);
   const graphProjects = list.filter((x) => project || !x.archived);
-  const graphTasks = tasks.filter((x) =>
-    graphProjects.some((item) => item.id === x.project),
-  );
+  const graphIds = new Set(graphProjects.map((item) => item.id));
+  const graphTasks = tasks.filter((x) => graphIds.has(x.project));
   const gameProject =
     scope === "projects" && project === "vehicledemo"
       ? list.find((item) => item.id === project && item.vehicledemo)
@@ -706,14 +833,15 @@ function App() {
   const workers = tasks.filter(
     (x) => x.source === "worker" && x.status === "RUNNING",
   ).length;
+  const byId = new Map<string, (typeof d.tasks)[number]>();
+  for (const task of d.tasks)
+    if (!byId.has(task.task_id)) byId.set(task.task_id, task);
   const blocked = tasks.filter(
     (x) =>
       ["BLOCKED", "STALE", "WAITING_FOR_PROVIDER"].includes(x.status) ||
       (x.status === "QUEUED" &&
         (d.controls.paused ||
-          x.depends_on.some(
-            (k) => !dependencySatisfied(d.tasks.find((y) => y.task_id === k)),
-          ))),
+          x.depends_on.some((k) => !dependencySatisfied(byId.get(k))))),
   ).length;
   const taskOwners = [
     ...new Set(["kimi", "codex", ...d.tasks.map((task) => task.owner)]),
@@ -743,7 +871,7 @@ function App() {
     {
       label: t("В работе", "Running"),
       v: count("RUNNING", "IN_PROGRESS"),
-      sub: count("QUEUED", "WAITING_FOR_PROVIDER") + t(" в очереди", " queued"),
+      sub: tasks.filter(awaitingDispatch).length + t(" в очереди", " queued"),
       Icon: Radio,
       to: 3,
     },
@@ -767,9 +895,14 @@ function App() {
       ? observations(d, project, now).filter((x) => x.urgent).length
       : 0;
   const attention = attentionItems(d);
-  const attentionCount = attention.filter(
-    (x) => !project || x.project === project,
-  ).length;
+  const handoffCounts = manage && !locked ? d.draft_counts || {} : {};
+  const draftCount = Object.entries(handoffCounts).reduce(
+    (n, [id, k]) => n + (!project || id === project ? k : 0),
+    0,
+  );
+  const attentionCount =
+    draftCount +
+    attention.filter((x) => !project || x.project === project).length;
   const attentionLabel = t("Требует внимания", "Needs attention");
   const openAttention = () => {
     select("");
@@ -848,37 +981,50 @@ function App() {
   const c = d.controls,
     breaker = d.breaker;
   const navItem = (i: number) => {
+    const name = i === 14 ? knowledgeLabel : labels[i];
     const current =
-      (page === 4 ? 3 : page === 5 || page === 2 ? 8 : page) === i;
+      (knowledge
+        ? 14
+        : page === 4
+          ? 3
+          : page === 5 || page === 2
+            ? 8
+            : page) === i;
     const Icon = icons[i];
     return (
       <button
         key={i}
-        title={labels[i]}
+        title={i === 14 ? name + " · Ctrl+F" : name}
         data-page={i}
-        aria-label={labels[i]}
+        aria-label={name}
         onClick={() => show(i)}
         className={current ? "active" : ""}
         aria-current={current ? "page" : undefined}
       >
         <Icon size={18} />
-        <span>{labels[i]}</span>
+        <span>{name}</span>
       </button>
     );
   };
-  const views = [3, 4].includes(page)
-    ? ([
-        [3, GitFork, labels[3], false],
-        [4, Columns3, t("Канбан", "Kanban"), false],
-        [4, List, t("Список", "List"), true],
-      ] as const)
-    : [8, 2, 5].includes(page)
+  const views =
+    knowledge && manage
       ? ([
-          [8, Pulse, t("События", "Events"), false],
-          [2, Bot, labels[2], false],
-          [5, ChartGantt, labels[5], false],
+          [14, Search, t("Поиск", "Search"), false],
+          [15, Network, labels[15], false],
         ] as const)
-      : [];
+      : [3, 4].includes(page)
+        ? ([
+            [3, GitFork, labels[3], false],
+            [4, Columns3, t("Канбан", "Kanban"), false],
+            [4, List, t("Список", "List"), true],
+          ] as const)
+        : [8, 2, 5].includes(page)
+          ? ([
+              [8, Pulse, t("События", "Events"), false],
+              [2, Bot, labels[2], false],
+              [5, ChartGantt, labels[5], false],
+            ] as const)
+          : [];
   const healthy = connected && now - d.heart < 14;
   return (
     <div className={"shell workspace " + (compact ? "compact" : "")}>
@@ -892,19 +1038,8 @@ function App() {
           <span>Panopticat</span>
         </button>
         <nav>
-          {[0, 1, 3, 8].map(navItem)}
-          {manage && (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              title={t("Память проекта", "Project memory") + " · Ctrl+Shift+F"}
-              aria-label={t("Память проекта", "Project memory")}
-              onClick={() => setMemoryOpen(true)}
-            >
-              <BookOpen size={18} />
-              <span>{t("Память", "Memory")}</span>
-            </button>
-          )}
+          {[0, 1, 3, 8, 18].map(navItem)}
+          {manage && [14, 19].map(navItem)}
           <button
             type="button"
             className="attention-nav"
@@ -950,6 +1085,7 @@ function App() {
             <>
               <small>{t("Проверки и данные", "Checks & data")}</small>
               {[12, 6, 7, 13].map(navItem)}
+              {manage && [16, 17].map(navItem)}
               <small>{t("Управление", "Management")}</small>
               {[11, 10, 9].map(navItem)}
             </>
@@ -1001,7 +1137,7 @@ function App() {
             data={d}
             t={t}
             manage={manage}
-            labels={labels}
+            labels={manage ? labels : labels.slice(0, 14)}
             go={openProjectPage}
             select={select}
             create={createTask}
@@ -1050,11 +1186,13 @@ function App() {
           )}
           <div className="workspace-toolbar">
             <h1>
-              {views.length
-                ? page === 3 || page === 4
-                  ? t("Задачи", "Tasks")
-                  : t("Активность", "Activity")
-                : labels[page]}
+              {knowledge
+                ? knowledgeLabel
+                : views.length
+                  ? page === 3 || page === 4
+                    ? t("Задачи", "Tasks")
+                    : t("Активность", "Activity")
+                  : labels[page]}
             </h1>
             {views.length > 0 && (
               <div className="view-switch">
@@ -1362,6 +1500,16 @@ function App() {
               compact={page === 2}
             />
           )}
+          {page === 13 && manage && (
+            <RagAdvisor
+              csrf={session?.csrf || ""}
+              data={d}
+              t={t}
+              project={project}
+              select={select}
+              query={q}
+            />
+          )}
           {page === 2 && <Agents {...p} />}
           {page === 3 &&
             (graphProjects.length ? (
@@ -1415,11 +1563,7 @@ function App() {
           {page === 7 && (
             <>
               <div className="tiles">
-                <Quotas
-                  {...p}
-                  project={project}
-                  openVectors={() => setMemoryOpen("vectors")}
-                />
+                <Quotas {...p} project={project} openVectors={() => show(15)} />
                 <CodexUsageCard usage={d.codex_usage} t={t} />
                 <section className="card pad">
                   <h3>{t("Выполнение", "Execution")}</h3>
@@ -1512,9 +1656,11 @@ function App() {
                     }))}
                   />
                 </label>
-                <button onClick={() => control("logout")}>
-                  {t("Отключить браузер", "Disconnect browser")}
-                </button>
+                {!desktop && (
+                  <button onClick={() => control("logout")}>
+                    {t("Отключить браузер", "Disconnect browser")}
+                  </button>
+                )}
               </section>
               <section className="card pad settings">
                 <h3>{t("Сочетания клавиш", "Keyboard shortcuts")}</h3>
@@ -1556,7 +1702,12 @@ function App() {
                         );
                       }}
                     />
-                    {v}
+                    {v === "RAG_OPTIMIZATION_READY"
+                      ? t(
+                          "Готово ТЗ по оптимизации RAG",
+                          "RAG specification ready",
+                        )
+                      : v}
                   </label>
                 ))}
               </section>
@@ -1581,6 +1732,104 @@ function App() {
               />
             </Suspense>
           )}
+          {page === 18 && (
+            <Suspense fallback={<p role="status">…</p>}>
+              <CodexMemory
+                t={t}
+                manage={manage}
+                project={locked ? project : undefined}
+                csrf={session?.csrf || ""}
+              />
+            </Suspense>
+          )}
+          {page === 19 &&
+            (manage ? (
+              <Suspense
+                fallback={<p role="status">{t("Загрузка…", "Loading…")}</p>}
+              >
+                <SkillLibrary
+                  t={t}
+                  project={project}
+                  locked={locked}
+                  projects={d.projects}
+                  csrf={session?.csrf || ""}
+                  choose={filter}
+                  openTask={(key) => {
+                    if (!d.tasks.some((task) => task.task_id === key))
+                      return false;
+                    select(key);
+                    return true;
+                  }}
+                />
+              </Suspense>
+            ) : (
+              <p>
+                {t(
+                  "Требуется режим управления.",
+                  "A control session is required.",
+                )}
+              </p>
+            ))}
+          {knowledge &&
+            (manage ? (
+              <Suspense fallback={<p role="status">…</p>}>
+                <Memory
+                  proposals={d.rag_advisor?.reports.flatMap((r) =>
+                    r.project === project && r.trial_proposal && r.spec
+                      ? [
+                          {
+                            task: r.task,
+                            digest: r.trial_proposal,
+                            title: r.spec.title,
+                          },
+                        ]
+                      : [],
+                  )}
+                  map={page === 15}
+                  t={t}
+                  current={project}
+                  projects={d.projects}
+                  locked={locked}
+                  choose={filter}
+                  csrf={session?.csrf || ""}
+                  select={select}
+                />
+              </Suspense>
+            ) : (
+              <p>
+                {t(
+                  "Для поиска по исходникам нужен режим управления.",
+                  "Source search requires a control session.",
+                )}
+              </p>
+            ))}
+          {lab &&
+            (manage ? (
+              <Suspense
+                fallback={<p role="status">{t("Загрузка…", "Loading…")}</p>}
+              >
+                <ModelLab
+                  starts={trainingStarts}
+                  key={page + ":" + project}
+                  project={project}
+                  projects={d.projects}
+                  choose={filter}
+                  query={q}
+                  csrf={session?.csrf || ""}
+                  events={d.events}
+                  monitor={d}
+                  efficiency={page === 17}
+                  t={t}
+                />
+              </Suspense>
+            ) : (
+              <p>
+                {t(
+                  "Требуется режим управления.",
+                  "A control session is required.",
+                )}
+              </p>
+            ))}
           {page === 13 && (
             <Suspense fallback={<p>…</p>}>
               <OrderCenter
@@ -1636,24 +1885,11 @@ function App() {
           {notice}
         </div>
       )}
-      {memoryOpen && manage && (
-        <Suspense fallback={null}>
-          <Memory
-            initialMap={memoryOpen === "vectors"}
-            key={tab.key + ":" + project}
-            t={t}
-            current={project}
-            projects={d.projects}
-            locked={locked}
-            csrf={session?.csrf || ""}
-            close={() => setMemoryOpen(false)}
-            select={(project, id) => patch({ project, id }, true)}
-          />
-        </Suspense>
-      )}
       {attentionOpen && (
         <Attention
           items={attention}
+          csrf={manage && !locked ? session?.csrf || "" : ""}
+          drafts={handoffCounts}
           projects={
             new Map(
               d.projects.filter((x) => !x.archived).map((x) => [x.id, x.name]),
@@ -1695,6 +1931,7 @@ function App() {
       ) : (
         selected && (
           <Detail
+            select={select}
             key={id}
             item={selected}
             t={t}

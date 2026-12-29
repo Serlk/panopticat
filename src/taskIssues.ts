@@ -1,5 +1,25 @@
 const issues = new Map<string, [string, string]>([
   [
+    "verify_checkout_manually",
+    [
+      "Проверьте ветку, HEAD и локальные изменения в Git перед продолжением.",
+      "Check the Git branch, HEAD and local changes before continuing.",
+    ],
+  ],
+  [
+    "dependency",
+    [
+      "Предыдущая задача не выполнена или её изменения отменены.",
+      "A prerequisite failed or was rolled back.",
+    ],
+  ],
+  ["cli", ["Ошибка запуска или выполнения CLI", "CLI invocation failed"]],
+  [
+    "invalid_reply",
+    ["Не удалось разобрать ответ", "Could not parse the reply"],
+  ],
+  ["uncertain", ["Исход запроса неизвестен", "Request outcome unknown"]],
+  [
     "static_scope_mismatch",
     [
       "Снимок не совпадает с перечнем разрешённых файлов.",
@@ -25,6 +45,13 @@ const issues = new Map<string, [string, string]>([
     [
       "Нет доступного исполнителя со всеми обязательными навыками.",
       "No available provider has every required skill.",
+    ],
+  ],
+  [
+    "skill_policy",
+    [
+      "Проверьте запреты, конфликты навыков и лимит инструкций в профиле проекта.",
+      "Check forbidden skills, conflicts and the instruction budget in the project profile.",
     ],
   ],
   [

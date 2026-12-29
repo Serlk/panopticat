@@ -1,3 +1,11 @@
+import {
+  awaitingDispatch,
+  attemptMeter,
+  deliveryLabel,
+  diagnosticLabel,
+  replayBlocked,
+  replayWarning,
+} from "./delivery";
 import { strataStatus } from "./strataStatus";
 import { taskIssue } from "./taskIssues";
 import { TaskActions, TaskStage } from "./TaskActions";
@@ -203,6 +211,15 @@ export function CodexUsageCard({
           <small>
             {t("Ходов с данными о токенах", "Turns with token counts")}{" "}
             {usage.measured}/{usage.completed}.{" "}
+            {!!usage.partial_attempts && (
+              <>
+                {t(
+                  "Попытки воркера с неполным отчётом",
+                  "Worker attempts with incomplete reports",
+                )}{" "}
+                {usage.partial_attempts}.{" "}
+              </>
+            )}
             {t(
               "Кэш входит во входные токены.",
               "Cached input is included in input tokens.",
@@ -234,9 +251,16 @@ export function Activity({ events, t, select }: Props) {
             <time>{clock(x.timestamp)}</time>
             <i className={"dot " + color(x.event_type)} />
             <div>
-              <strong>{x.event_type.replaceAll("_", " ")}</strong>
+              <strong>
+                {x.event_type === "COORDINATION_SENT"
+                  ? t("Согласование отправлено", "Coordination sent")
+                  : x.event_type === "COORDINATION_ACK"
+                    ? t("Получение подтверждено", "Receipt acknowledged")
+                    : x.event_type.replaceAll("_", " ")}
+              </strong>
               <small>
                 {x.project_id || "—"} · {x.agent_id}{" "}
+                {x.source === "coordination" && x.sanitized_payload.category}
                 {x.sanitized_payload.tool ||
                   x.sanitized_payload.action ||
                   x.sanitized_payload.reason}
@@ -351,7 +375,9 @@ export function Agents({ tasks, events, select, t, data }: Props) {
       {tasks
         .filter((x) => x.source === "worker")
         .map((x) => {
-          const es = events.filter((e) => e.task_id === x.task_id);
+          const es = events.filter(
+            (e) => e.task_id === x.task_id && e.source !== "p100",
+          );
           const start = x.history.findLast((h) => h[1] === "RUNNING")?.[0];
           const units = data.units.filter((u) => u.task === x.task_id);
           const cpu = units
@@ -790,6 +816,10 @@ function ProjectCards({
     <div className="tiles">
       {list.map((p) => {
         const q = tasks.filter((x) => x.project === p.id);
+        const waiting = q.filter(awaitingDispatch).length;
+        const unresolved = q.filter(
+          (x) => x.status === "WAITING_FOR_PROVIDER" && replayBlocked(x),
+        ).length;
         return (
           <section key={p.id} className="card pad">
             <div className="row">
@@ -850,15 +880,13 @@ function ProjectCards({
                 ).length
               }{" "}
               {t("в работе", "running")}
-              {!!q.some((x) =>
-                ["QUEUED", "WAITING_FOR_PROVIDER"].includes(x.status),
-              ) &&
+              {waiting > 0 &&
+                " · " + waiting + " " + t("ждут запуска", "waiting to start")}
+              {unresolved > 0 &&
                 " · " +
-                  q.filter((x) =>
-                    ["QUEUED", "WAITING_FOR_PROVIDER"].includes(x.status),
-                  ).length +
-                  " " +
-                  t("ждут запуска", "waiting to start")}
+                  t("исход неизвестен", "outcome unknown") +
+                  " · " +
+                  unresolved}
               {p.safe && " · SAFE"}
             </small>
             {p.strata_reason && (
@@ -957,6 +985,7 @@ function ProjectCards({
   );
 }
 export function Detail({
+  select,
   item: x,
   close,
   t,
@@ -966,6 +995,7 @@ export function Detail({
   refresh,
 }: {
   item: Task;
+  select: (id: string) => void;
   close: () => void;
   t: T;
   manage: boolean;
@@ -984,6 +1014,12 @@ export function Detail({
     tests: { at: number; exit: number; revision: string }[];
     workspace: string;
     files: ResultFileList;
+    p100_diagnostic?: {
+      kind: "check" | "command";
+      number: number;
+      lines: number[];
+      label: string;
+    };
     inspections?: {
       at: number;
       end?: number | null;
@@ -1062,6 +1098,24 @@ export function Detail({
             refresh={refresh}
             t={t}
           />
+          {details?.p100_diagnostic && (
+            <section className="inspection-evidence">
+              <strong>
+                {t(
+                  "Подсказка P100 · не проверено",
+                  "P100 suggestion · unverified",
+                )}
+              </strong>
+              <p>
+                {details.p100_diagnostic.kind === "check"
+                  ? t("Проверка", "Test")
+                  : t("Команда", "Command")}{" "}
+                #{details.p100_diagnostic.number} ·{" "}
+                {details.p100_diagnostic.label} · {t("Строки", "Lines")}{" "}
+                {details.p100_diagnostic.lines.join(", ")}
+              </p>
+            </section>
+          )}
           {details?.inspections?.map((row) => (
             <details key={row.at} className="inspection-evidence">
               <summary>
@@ -1102,6 +1156,50 @@ export function Detail({
               </small>
             </details>
           ))}
+          {!!x.related_reads?.length && (
+            <details className="related-tasks">
+              <summary>
+                {t("Похожие задачи", "Similar tasks")} ·{" "}
+                {x.related_reads.length}
+              </summary>
+              <small>
+                {t(
+                  "Поиск при запуске и в фоне. Задачи выполняются отдельно.",
+                  "Matches at dispatch and in the background. Tasks run independently.",
+                )}
+              </small>
+              {x.related_reads.map((r) => (
+                <p key={r.task_id}>
+                  <button onClick={() => select(r.task_id)}>
+                    {r.task_id.slice(0, 8)} ·{" "}
+                    {r.classification === "POSSIBLE_DUPLICATE"
+                      ? t("Возможный повтор", "Possible duplicate")
+                      : r.classification === "STALE_RESULT"
+                        ? t("Другая версия", "Different revision")
+                        : t("Похожая задача", "Similar task")}
+                  </button>
+                  <small>
+                    {t("Совпадение слов", "Lexical overlap")}{" "}
+                    {r.lexical.toFixed(2)} · {t("Косинус", "Cosine")}{" "}
+                    {r.cosine?.toFixed(2) ?? "—"}
+                    {r.source === "NPU"
+                      ? t(" · пакет NPU", " · NPU batch")
+                      : r.source === "CACHE"
+                        ? t(" · кеш векторов", " · vector cache")
+                        : r.source === "TEXT"
+                          ? t(" · текст", " · text")
+                          : null}
+                  </small>
+                  {r.differences.length > 0 && (
+                    <small>
+                      {t("Отличаются", "Differences")} ·{" "}
+                      {r.differences.join(", ")}
+                    </small>
+                  )}
+                </p>
+              ))}
+            </details>
+          )}
           {x.origin_turn && (
             <small>
               {t("Поручение из чата Codex", "Codex chat assignment")} ·{" "}
@@ -1155,6 +1253,54 @@ export function Detail({
             {x.mode} · {x.owner} · {x.kind} · {duration(x.execution_time)} ·{" "}
             {taskIssue(x.reason, t)}
           </small>
+          {(x.rollback || x.pending_rollback) && (
+            <p style={{ overflowWrap: "anywhere" }}>
+              {x.rollback
+                ? t("Коммит отката", "Rollback commit")
+                : t("Ожидаемый коммит отката", "Expected rollback commit")}{" "}
+              · <code>{x.rollback || x.pending_rollback}</code>
+            </p>
+          )}
+          {x.delivery && (
+            <p>
+              {t("Последняя попытка", "Last attempt")} ·{" "}
+              {x.attempts?.at(-1)?.provider ?? x.owner} ·{" "}
+              {deliveryLabel(x.delivery, t)}
+            </p>
+          )}
+          {x.kimi_diagnostic && (
+            <p data-kimi-diagnostic>{diagnosticLabel(x.kimi_diagnostic, t)}</p>
+          )}
+          {x.attempts?.some((a) => a.attribution) && (
+            <details>
+              <summary>
+                {t(
+                  "Модели и токены последних попыток",
+                  "Recent attempts and tokens",
+                )}{" "}
+                · {x.attempts.length}
+              </summary>
+              <ol style={{ overflowWrap: "anywhere" }}>
+                {x.attempts.map((a, i) => (
+                  <li key={i}>
+                    <b>{a.provider}</b> ·{" "}
+                    {a.delivery && deliveryLabel(a.delivery, t)}
+                    {a.kimi_diagnostic && i !== x.attempts!.length - 1 && (
+                      <div>{diagnosticLabel(a.kimi_diagnostic, t)}</div>
+                    )}
+                    <div>
+                      <small>{attemptMeter(a, t)}</small>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+          {replayBlocked(x) && (
+            <p role="status" className="center-note">
+              {replayWarning(t)}
+            </p>
+          )}
           {manage && (
             <div className="row wrap tools">
               {["QUEUED", "RUNNING", "WAITING_FOR_PROVIDER"].includes(
@@ -1180,11 +1326,13 @@ export function Detail({
                     {t("Приоритет", "Priority")} {x.priority + n}
                   </button>
                 ))}
-              {["FAILED", "CANCELLED"].includes(x.status) && !x.retry && (
-                <button onClick={() => control("retry", null, x.task_id)}>
-                  {t("Повторить", "Retry")}
-                </button>
-              )}
+              {["FAILED", "CANCELLED"].includes(x.status) &&
+                !x.retry &&
+                !replayBlocked(x) && (
+                  <button onClick={() => control("retry", null, x.task_id)}>
+                    {t("Повторить", "Retry")}
+                  </button>
+                )}
             </div>
           )}
           {details && (

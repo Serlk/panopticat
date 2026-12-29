@@ -62,12 +62,33 @@ test("Only completed Codex activity is foldable, errors and stale runs remain vi
   );
 });
 test("Missing and fulfilled dependencies have distinct evidence", () => {
-  const d = snapshot(row("1", "a", "APPLIED", "worker"), {
-    ...row("2", "a", "QUEUED", "worker"),
-    depends_on: ["1", "missing"],
-  });
+  const d = snapshot(
+    { ...row("1", "a", "APPLIED", "worker"), kind: "task" },
+    {
+      ...row("2", "a", "QUEUED", "worker"),
+      depends_on: ["1", "missing"],
+    },
+  );
   assert.deepEqual(
     observations(d, "a", 100).map((x) => x.kind),
     ["unknown"],
+  );
+});
+
+test("a reverted implementation still blocks the dependent work", () => {
+  const d = snapshot(
+    {
+      ...row("1", "a", "APPLIED", "worker"),
+      kind: "task",
+      rollback: "a".repeat(40),
+    },
+    {
+      ...row("2", "a", "QUEUED", "worker"),
+      depends_on: ["1"],
+    },
+  );
+  assert.deepEqual(
+    observations(d, "a", 100).map((x) => [x.kind, x.evidence]),
+    [["dependency", "ROLLED_BACK"]],
   );
 });

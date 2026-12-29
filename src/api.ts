@@ -41,9 +41,12 @@ export type Project = {
   archived: boolean;
   allowed: boolean;
   memory_allowed?: boolean;
+  folder_index?: boolean;
+  folder_candidate?: boolean;
   safe: boolean;
 };
 export type CodexUsage = {
+  partial_attempts?: number;
   turns: number;
   completed: number;
   tools: number;
@@ -53,10 +56,13 @@ export type CodexUsage = {
   output_tokens: number | null;
 };
 export type Data = {
+  draft_counts?: Record<string, number>;
   supervision?: import("./Supervisor").Supervision;
   worker_comparison?: import("./ModelUsage").Comparison[];
   model_usage?: import("./ModelUsage").ModelUsageRow[];
+  rag_advisor?: import("./RagAdvisor").Advisor;
   rag_usage?: import("./RagUsage").RagRow[];
+  mcp_repeats?: import("./RagUsage").RepeatWindow;
   codex_usage?: CodexUsage;
   strata?: {
     node?: import("./providerModel").StrataNode | null;
@@ -127,11 +133,27 @@ export type Control = (
   extra?: object,
 ) => Promise<boolean>;
 export type T = (ru: string, en: string) => string;
+export class HttpError extends Error {
+  readonly trainingRefused: boolean;
+  readonly trainingStale: boolean;
+  constructor(response: Response) {
+    super(String(response.status));
+    this.trainingStale =
+      response.status === 409 &&
+      response.headers.get("X-Training-Admission") === "stale";
+    this.trainingRefused =
+      [401, 403, 413].includes(response.status) ||
+      ([409, 503].includes(response.status) &&
+        response.headers.get("X-Training-Admission") === "refused");
+  }
+}
+
 export async function api<T = any>(
   endpoint: string,
   body?: object,
   csrf = "",
   signal?: AbortSignal,
+  headers?: Record<string, string>,
 ): Promise<T> {
   const r = await fetch(
     "/api/" + endpoint,
@@ -139,12 +161,16 @@ export async function api<T = any>(
       ? {
           method: "POST",
           signal,
-          headers: { "Content-Type": "application/json", "X-CSRF": csrf },
+          headers: {
+            ...headers,
+            "Content-Type": "application/json",
+            "X-CSRF": csrf,
+          },
           body: JSON.stringify(body),
         }
-      : { signal },
+      : { signal, headers },
   );
-  if (!r.ok) throw Error(String(r.status));
+  if (!r.ok) throw new HttpError(r);
   return r.json();
 }
 export const clock = (n: number) =>

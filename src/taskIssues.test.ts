@@ -10,3 +10,18 @@ test("Snapshot diagnostics stay distinct from empty responses and legacy failure
   assert.match(taskIssue("policy_or_empty_result", ru)!, /не записана/);
   assert.equal(taskIssue("quota", en), "quota");
 });
+
+test("Skill policy diagnostics distinguish bundle incompatibility from missing skills", () => {
+  assert.match(
+    taskIssue("skill_policy", (ru) => ru)!,
+    /конфликты навыков/,
+  );
+  assert.match(
+    taskIssue("skill_policy", (_, en) => en)!,
+    /instruction budget/,
+  );
+  assert.match(
+    taskIssue("missing_skill", (_, en) => en)!,
+    /required skill/,
+  );
+});

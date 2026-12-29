@@ -1,0 +1,309 @@
+.codex-memory {
+  container-type: inline-size;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.codex-memory-heading {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+}
+.codex-memory-heading h1,
+.codex-memory-heading h3,
+.codex-memory-heading h4 {
+  margin: 0;
+}
+.codex-memory-metrics {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+  margin: 0;
+}
+.codex-memory-metrics > div,
+.codex-memory-policy,
+.codex-memory-sessions,
+.codex-memory-settings {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.codex-memory-metrics > div {
+  padding: 10px 12px;
+}
+.codex-memory-metrics dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.codex-memory-metrics dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.codex-memory-metrics dd strong {
+  font-size: 20px;
+}
+.codex-memory-policy {
+  padding: 9px 13px;
+}
+.codex-memory-policy > div {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 14px;
+}
+.codex-memory-message {
+  align-items: center;
+  background: var(--raised);
+  border-inline-start: 3px solid var(--gold);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  margin: 0;
+  padding: 8px 12px;
+}
+.codex-memory-warn {
+  color: var(--gold);
+}
+.codex-memory-critical {
+  color: var(--red);
+}
+.codex-memory-sessions > .codex-memory-heading,
+.codex-memory-sessions > p {
+  margin: 0;
+  padding: 12px 14px;
+}
+.codex-memory-table-scroll {
+  overflow-x: auto;
+}
+.codex-memory-data-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.codex-memory-data-table th,
+.codex-memory-data-table td {
+  border-block-start: 1px solid var(--line);
+  padding: 7px 9px;
+  text-align: start;
+  vertical-align: middle;
+}
+.codex-memory-sessions-table {
+  min-width: 790px;
+}
+.codex-memory-sessions-table > thead th,
+.codex-memory-row-open {
+  background: var(--raised);
+}
+.codex-memory-sessions-table td,
+.codex-memory-data-table thead th {
+  white-space: nowrap;
+}
+.codex-memory-row-toggle {
+  background: transparent;
+  border-color: transparent;
+  display: flex;
+  gap: 5px;
+  padding: 3px 4px;
+  text-align: start;
+  white-space: normal;
+}
+.codex-memory-row-toggle strong {
+  color: var(--fg);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.codex-memory-row-toggle[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.codex-memory-row-notes > td {
+  border: 0;
+  padding: 0 18px 8px;
+  white-space: normal;
+}
+.codex-memory-sessions-table .codex-memory-details {
+  padding: 0;
+  white-space: normal;
+}
+.codex-memory-detail-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+  inset-inline-start: 0;
+  padding: 12px;
+  position: sticky;
+  width: calc(100cqw - 2px);
+}
+.codex-memory-detail-grid > div,
+.codex-memory-history {
+  min-width: 0;
+}
+.codex-memory-processes {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.codex-memory-processes li {
+  align-items: baseline;
+  background: var(--raised);
+  border-radius: 5px;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  padding: 5px 8px;
+}
+.codex-memory-processes li strong {
+  white-space: nowrap;
+}
+.codex-memory-history h4 {
+  white-space: normal;
+}
+.codex-memory-ranges {
+  display: flex;
+  gap: 4px;
+}
+.codex-memory-ranges button {
+  padding: 4px 8px;
+}
+.codex-memory-ranges button[aria-pressed="true"] {
+  background: var(--raised);
+  border-color: var(--accent);
+}
+.codex-memory-chart {
+  margin: 8px 0 0;
+}
+.codex-memory-chart > svg {
+  background: var(--bg);
+  border-radius: 7px;
+  display: block;
+  width: 100%;
+}
+.codex-memory-gridline > line {
+  stroke: var(--line);
+}
+.codex-memory-gridline > text {
+  fill: var(--muted);
+  font-size: 15px;
+}
+.codex-memory-series.pss {
+  --series-color: var(--accent);
+}
+.codex-memory-series.swap {
+  --series-color: var(--blue);
+}
+.codex-memory-series.total {
+  --series-color: var(--gold);
+}
+.codex-memory-series polyline {
+  fill: none;
+  stroke: var(--series-color);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.codex-memory-series.total polyline {
+  stroke-dasharray: 4 3;
+}
+.codex-memory-series circle {
+  fill: var(--series-color);
+}
+.codex-memory-marker {
+  stroke: var(--gold);
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
+.codex-memory-marker.gap {
+  stroke: var(--muted);
+}
+.codex-memory-marker.ended {
+  stroke: var(--red);
+  stroke-dasharray: 6 3;
+}
+.codex-memory-time-axis,
+.codex-memory-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 5px 0;
+}
+.codex-memory-time-axis {
+  justify-content: space-between;
+}
+.codex-memory-legend > span {
+  align-items: center;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 5px;
+}
+.codex-memory-swatch {
+  border-block-start: 2px solid var(--series-color);
+  width: 13px;
+}
+.codex-memory-series.total .codex-memory-swatch {
+  border-block-start-style: dashed;
+}
+.codex-memory-events {
+  font-size: 12px;
+}
+.codex-memory-events ul {
+  margin: 0;
+  max-height: 145px;
+  overflow-y: auto;
+  padding-inline-start: 20px;
+}
+.codex-memory-settings > summary {
+  padding: 10px 14px;
+}
+.codex-memory-form {
+  display: grid;
+  gap: 12px;
+  padding: 0 14px 14px;
+}
+.codex-memory-form fieldset {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px 10px;
+}
+.codex-memory-form legend {
+  color: var(--muted);
+  padding-inline: 5px;
+}
+.codex-memory-form label,
+.codex-memory-form-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.codex-memory-form-actions {
+  flex-wrap: wrap;
+}
+.codex-memory-form .codex-memory-numeric-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+.codex-memory-numeric-fields label {
+  align-items: stretch;
+  flex-direction: column;
+  font-size: 12px;
+  gap: 4px;
+}
+.codex-memory-numeric-fields input {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 7px;
+}
+@container (max-width: 700px) {
+  .codex-memory-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .codex-memory-sessions-table > tbody > tr > th[scope="row"] {
+    background: var(--panel);
+    inset-inline-start: 0;
+    position: sticky;
+  }
+}

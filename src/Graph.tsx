@@ -127,8 +127,11 @@ export default function Graph({
           x.title,
           x.kind,
           x.status,
+          x.rollback,
+          x.pending_rollback,
           x.phase,
           x.origin_turn,
+          x.related_reads,
           x.owner,
           x.reason,
           x.depends_on,
@@ -244,7 +247,8 @@ export default function Graph({
           "  /  " +
           (taskStageLabel(x, t) ?? x.status),
         cut(x.title),
-        color(x.status) + (pathOrder.has(id) ? " critical" : ""),
+        (x.rollback ? "gold" : color(x.status)) +
+          (pathOrder.has(id) ? " critical" : ""),
         id,
       );
       const agent = "a:" + id;
@@ -293,6 +297,36 @@ export default function Graph({
               : t("зависимость", "depends"),
             pathOrder.has(dep) && pathOrder.get(id) === pathOrder.get(dep)! + 1,
           );
+      if (detail)
+        for (const hint of x.related_reads ?? []) {
+          const prior = taskById.get(hint.task_id);
+          if (
+            !prior ||
+            prior.project !== x.project ||
+            prior.task_id === id ||
+            !ns.has(prior.task_id)
+          )
+            continue;
+          es.push({
+            id: JSON.stringify(["similarity", prior.task_id, id]),
+            source: prior.task_id,
+            target: id,
+            label:
+              hint.classification === "POSSIBLE_DUPLICATE"
+                ? t("возможный повтор", "possible duplicate")
+                : hint.classification === "STALE_RESULT"
+                  ? t("другая версия", "different revision")
+                  : t("похожая задача", "similar task"),
+            className: "task-similarity",
+            style: {
+              stroke: "#b398e8",
+              strokeDasharray: "5 5",
+              strokeWidth: 1.6,
+            },
+            labelStyle: { fill: "var(--text)", fontSize: 10 },
+            labelBgStyle: { fill: "var(--panel)" },
+          });
+        }
       if (x.origin_turn && ns.has(x.origin_turn))
         link(x.origin_turn, id, t("поручение", "delegated"));
       if (x.parent_id && ns.has(x.parent_id))
@@ -332,11 +366,13 @@ export default function Graph({
           "elk.spacing.nodeNode": "32",
         },
         children: [...connected].map((id) => ({ id, width: 204, height: 72 })),
-        edges: es.map((e) => ({
-          id: e.id,
-          sources: [e.source],
-          targets: [e.target],
-        })),
+        edges: es
+          .filter((e) => e.className !== "task-similarity")
+          .map((e) => ({
+            id: e.id,
+            sources: [e.source],
+            targets: [e.target],
+          })),
       })
       .then((g) => {
         if (!valid) return;

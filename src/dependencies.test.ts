@@ -24,3 +24,14 @@ test("analysis dependencies require completion and missing tasks block", () => {
     false,
   );
 });
+
+test("rollback does not satisfy a dependency even after APPLIED returns", () => {
+  for (const extra of [
+    { rollback: "a".repeat(40) },
+    { pending_rollback: "b".repeat(40) },
+  ])
+    assert.equal(
+      dependencySatisfied({ kind: "task", status: "APPLIED", ...extra }),
+      false,
+    );
+});

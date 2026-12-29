@@ -1,3 +1,5 @@
+import { TaskOutput } from "./TaskOutput";
+import { awaitingDispatch } from "./delivery";
 import { strataStatus } from "./strataStatus";
 import { useEffect, useRef, useState, type Dispatch } from "react";
 import {
@@ -17,7 +19,7 @@ import {
   Radio,
   ListTodo,
 } from "lucide-react";
-import { api, clock, type Data, type T } from "./api";
+import { clock, type Data, type T } from "./api";
 import { current, maxTabs, type Space, type Action } from "./workspace";
 import { searchMatcher } from "./filter";
 import { Picker } from "./Picker";
@@ -194,9 +196,7 @@ export function ToolsDock({
 }) {
   const [page, setPage] = useState(0),
     [q, query] = useState(""),
-    [job, setJob] = useState(""),
-    [output, result] = useState(""),
-    [idx, index] = useState("-1");
+    [job, setJob] = useState("");
   const [height, setHeight] = useState(
     () => Number(localStorage.dockHeight) || 205,
   );
@@ -246,26 +246,6 @@ export function ToolsDock({
         : x.tests.length > 0) && match(x.title, x.project, x.status, x.owner),
   );
   const ids = new Set(data.tasks.map((x) => x.task_id));
-  useEffect(() => {
-    result("");
-    if (page !== 5 || !current) return;
-    const controller = new AbortController();
-    api(
-      "output/" + current.task_id + "?index=" + idx,
-      undefined,
-      "",
-      controller.signal,
-    )
-      .then((r) => {
-        if (!controller.signal.aborted)
-          result(r.output?.slice(0, 32000) || "—");
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          result(t("Данные недоступны", "Not available"));
-      });
-    return () => controller.abort();
-  }, [page, current?.task_id, current?.updated, idx, t]);
   return (
     <section
       className="workspace-dock"
@@ -324,40 +304,20 @@ export function ToolsDock({
                   t={t}
                   value={current.task_id}
                   label={t("Запуск", "Run")}
-                  onChange={(v) => {
-                    setJob(v);
-                    index("-1");
-                    result("");
-                  }}
+                  onChange={setJob}
                   options={jobs.map((j) => ({
                     value: j.task_id,
                     label: j.title,
+                    detail: j.project + " · " + j.task_id,
                   }))}
                 />
-                <Picker
+                <TaskOutput
+                  job={current}
                   t={t}
-                  value={idx}
-                  onChange={(v) => {
-                    index(v);
-                    result("");
-                  }}
-                  options={[
-                    { value: "-1", label: t("Проверки", "Checks") },
-                    ...Array.from({ length: current.artifacts }, (_, i) => ({
-                      value: String(i),
-                      label: "#" + (i + 1),
-                    })),
-                  ]}
+                  key={current.task_id}
+                  filter={q}
                 />
               </div>
-              <pre>
-                {q
-                  ? output
-                      .split("\n")
-                      .filter((line) => match(line))
-                      .join("\n") || "—"
-                  : output || "…"}
-              </pre>
             </>
           ) : (
             <small>
@@ -426,9 +386,7 @@ export function StatusBar({
   go: (page: number) => void;
 }) {
   const c = data.controls;
-  const waiting = data.tasks.filter(
-    (x) => x.status === "QUEUED" || x.status === "WAITING_FOR_PROVIDER",
-  ).length;
+  const waiting = data.tasks.filter(awaitingDispatch).length;
   const busy = data.tasks.filter(
     (x) => x.source === "worker" && x.status === "RUNNING",
   ).length;

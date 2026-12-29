@@ -1,5 +1,7 @@
+import { deliveryLabel, replayBlocked } from "./delivery";
 import { ShieldCheck } from "lucide-react";
-import { clock, type Control, type Data, type T } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { api, clock, type Control, type Data, type T } from "./api";
 import "./supervisor.css";
 
 export type Supervision = {
@@ -42,6 +44,7 @@ export function Supervisor({
   t,
   select,
   compact,
+  manage,
 }: {
   data: Data;
   project: string;
@@ -64,6 +67,8 @@ export function Supervisor({
   const latest = reports.find(
     (x) => x.status === "QUEUED" || x.status === "WAITING_FOR_PROVIDER",
   );
+  const pending =
+    latest && data.tasks.find((task) => task.task_id === latest.task);
   const state = !s.enabled
     ? t("Отключено", "Disabled")
     : !s.last
@@ -76,13 +81,15 @@ export function Supervisor({
             : t("Codex проверяет изменения", "Codex reviewing changes")
           : data.controls.paused
             ? t("Очередь на паузе", "Queue paused")
-            : latest
-              ? t("Ожидает запуска", "Waiting to start")
-              : s.state === "error"
-                ? t("Ошибка проверки", "Check failed")
-                : s.state === "waiting" && !project
-                  ? t("Ожидает условий ревью", "Review deferred")
-                  : t("Наблюдение", "Monitoring");
+            : pending && replayBlocked(pending)
+              ? t("Исход проверки неизвестен", "Review outcome unknown")
+              : latest
+                ? t("Ожидает запуска", "Waiting to start")
+                : s.state === "error"
+                  ? t("Ошибка проверки", "Check failed")
+                  : s.state === "waiting" && !project
+                    ? t("Ожидает условий ревью", "Review deferred")
+                    : t("Наблюдение", "Monitoring");
   const samples = s.samples.filter(
     (x) =>
       matches(x.project) &&
@@ -152,6 +159,7 @@ export function Supervisor({
             const event = data.events.find(
               (v) =>
                 v.task_id === x.task_id &&
+                v.source !== "p100" &&
                 (v.event_type === "TASK_PROGRESS" ||
                   v.event_type === "TOOL_STARTED" ||
                   v.event_type === "TOOL_COMPLETED"),
@@ -167,6 +175,8 @@ export function Supervisor({
                 <span>{x.status}</span>
                 <small>
                   {clock(attempt?.at ?? x.created)} · {attempt?.reason}{" "}
+                  {attempt?.delivery &&
+                    deliveryLabel(attempt.delivery, t) + " "}
                   {action === "connection.timeout"
                     ? t("Истекло время подключения", "Connection timed out")
                     : action === "connection.https"
@@ -228,8 +238,8 @@ export function Supervisor({
         </summary>
         <p>
           {t(
-            `Для AUTO сравниваем последние ${s.window} оценок в том же проекте, категории, роли и типе работы. Для повышения приоритета нужно минимум ${s.minimum} результата, ${s.rate}% успешных и положительный последний. При равном качестве сохраняется обычный порядок. Критичные задачи исключены.`,
-            `AUTO compares up to ${s.window} ratings for the same project, category, role and kind. Promotion requires ${s.minimum} results, ${s.rate}% success and a positive latest result. Ties keep normal priority. Critical work is excluded.`,
+            `Для AUTO сравниваем последние ${s.window} оценок в пределах одной привязки проекта, режима доступа, категории, роли и типа работы. Для повышения приоритета нужно минимум ${s.minimum} результата, ${s.rate}% успешных и положительный последний. При равном качестве сохраняется обычный порядок. Критичные задачи исключены.`,
+            `AUTO compares up to ${s.window} ratings for the same project registration, access mode, category, role and kind. Promotion requires ${s.minimum} results, ${s.rate}% success and a positive latest result. Ties keep normal priority. Critical work is excluded.`,
           )}
         </p>
         <p>
@@ -238,57 +248,51 @@ export function Supervisor({
             "Successful code needs integration, independent review and first-pass tests. Rejection, rework or rollback count against it. Codex ISSUES is provisional pending a decision. Codex checks analyses against their source files. Local-only reports stay on the device. Unverified results do not affect scoring.",
           )}
         </p>
-        {samples.length ? (
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    t("Проект", "Project"),
-                    t("Работа", "Work"),
-                    t("Исполнитель", "Provider"),
-                    t("Успехи", "Passed"),
-                    t("Оценка", "Evidence"),
-                  ].map((label) => (
-                    <th key={label}>{label}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {samples.map((x) => (
-                  <tr key={JSON.stringify(x)}>
-                    <td>{title(x.project)}</td>
-                    <td>
-                      {x.category} · {x.kind}
-                      <small>{x.role}</small>
-                    </td>
-                    <td>{x.provider}</td>
-                    <td>
-                      {x.good}/{x.total}
-                    </td>
-                    <td>
-                      {x.ready
-                        ? t("Порог пройден", "Threshold met")
-                        : x.concern
-                          ? t("Замечание Codex", "Codex concern")
-                          : x.recent_failure
-                            ? t("Последняя неудача", "Last failed")
-                            : x.total < s.minimum
-                              ? t("Мало данных", "More data needed")
-                              : t("Ниже порога", "Below threshold")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <small>
+        {manage && project ? (
+          <ScopeRatings
+            key={project}
+            project={project}
+            minimum={s.minimum}
+            t={t}
+            query={query}
+          />
+        ) : manage ? (
+          <p>
             {t(
-              "Проверенных оценок пока нет. Возможны пробные назначения Strata.",
-              "No ratings yet. Strata trials may be assigned.",
+              "Выберите проект, чтобы проверить оценки текущей привязки.",
+              "Select a project to inspect ratings for its current registration.",
             )}
-          </small>
+          </p>
+        ) : null}
+        {!!samples.length && (
+          <details>
+            <summary>
+              {t(
+                "История оценок по всем привязкам",
+                "Ratings across all registrations",
+              )}{" "}
+              · {samples.length}
+            </summary>
+            <p>
+              {t(
+                "В истории объединены разные рабочие каталоги и режимы доступа. Порог AUTO проверяется отдельно при назначении.",
+                "Historical samples may mix working copies and access modes. AUTO checks its threshold separately at assignment.",
+              )}
+            </p>
+            {samples.map((x) => (
+              <div className="super-line" key={JSON.stringify(x)}>
+                <span>
+                  {title(x.project)} · {x.provider}
+                </span>
+                <span>
+                  {x.category} · {x.role} · {x.kind}
+                </span>
+                <strong>
+                  {x.good}/{x.total}
+                </strong>
+              </div>
+            ))}
+          </details>
         )}
         {choices.slice(0, 10).map((x) => (
           <div className="super-line" key={x.task_id}>
@@ -365,5 +369,169 @@ export function Supervisor({
         </details>
       )}
     </section>
+  );
+}
+
+type RatingSnapshot = {
+  indexes?: "READY" | "DEFERRED" | "CONFLICT";
+  project: string;
+  at: number;
+  samples: (Supervision["samples"][number] & { shared: boolean })[];
+};
+
+function ScopeRatings({
+  project,
+  minimum,
+  query,
+  t,
+}: {
+  project: string;
+  minimum: number;
+  query: string;
+  t: T;
+}) {
+  const [snapshot, setSnapshot] = useState<RatingSnapshot>();
+  const [state, setState] = useState<"idle" | "pending" | "error">("idle");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const refresh = async () => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setState("pending");
+    setSnapshot(undefined);
+    try {
+      const result = await api<RatingSnapshot>(
+        "providers/ratings/" + encodeURIComponent(project),
+        undefined,
+        "",
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (result.project !== project || !Array.isArray(result.samples))
+        throw new Error();
+      setSnapshot(result);
+      setState("idle");
+    } catch {
+      if (!controller.signal.aborted) setState("error");
+    }
+  };
+  const samples = (snapshot?.samples ?? []).filter((row) =>
+    [
+      row.category,
+      row.provider,
+      row.kind,
+      row.role,
+      row.shared ? t("Из чата", "Chat handoff") : t("Прямой", "Direct"),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  return (
+    <div data-current-ratings>
+      <button type="button" onClick={refresh} disabled={state === "pending"}>
+        {state === "pending"
+          ? t("Проверяем…", "Checking…")
+          : t("Проверить оценки проекта", "Check project ratings")}
+      </button>
+      {state === "error" && (
+        <p role="alert">
+          {t(
+            "Не удалось подтвердить привязку или прочитать оценки. Проверьте доступ и версию службы.",
+            "Could not verify access or read ratings. Check permissions and service version.",
+          )}
+        </p>
+      )}
+      {snapshot && (
+        <>
+          <p>
+            {t("Снимок на", "Snapshot at")}{" "}
+            {new Date(snapshot.at * 1000).toLocaleString()}.{" "}
+            {t(
+              "Порог относится к оценкам. При назначении дополнительно проверяются правила, квоты и свободные слоты.",
+              "Thresholds apply to ratings. Policy, quotas and slots are checked separately at assignment.",
+            )}
+          </p>
+          {snapshot.indexes === "DEFERRED" && (
+            <p role="status">
+              {t(
+                "Ускорение поиска по истории отложено. Правила выбора прежние. При плановом обслуживании остановите службу и выполните",
+                "History indexing is deferred. Routing rules still apply. During maintenance, stop the service and run",
+              )}{" "}
+              <code>panopticat routing-indexes build</code>.
+            </p>
+          )}
+          {snapshot.indexes === "CONFLICT" && (
+            <p role="alert">
+              {t(
+                "Не удалось подтвердить схему индексов. Проверьте версию службы и резервную копию перед обслуживанием.",
+                "Could not verify the index schema. Check the service version and backup before maintenance.",
+              )}
+            </p>
+          )}
+          {samples.length ? (
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      t("Доступ", "Scope"),
+                      t("Работа", "Work"),
+                      t("Исполнитель", "Provider"),
+                      t("Успехи", "Passed"),
+                      t("Оценка", "Evidence"),
+                    ].map((label) => (
+                      <th key={label}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {samples.map((x) => (
+                    <tr key={JSON.stringify(x)}>
+                      <td>
+                        {x.shared
+                          ? t("Из чата", "Chat handoff")
+                          : t("Прямой", "Direct")}
+                      </td>
+                      <td>
+                        {x.category} · {x.kind}
+                        <small>{x.role}</small>
+                      </td>
+                      <td>{x.provider}</td>
+                      <td>
+                        {x.good}/{x.total}
+                      </td>
+                      <td>
+                        {x.ready
+                          ? t("Порог пройден", "Threshold met")
+                          : x.concern
+                            ? t("Замечание Codex", "Codex concern")
+                            : x.recent_failure
+                              ? t("Последняя неудача", "Last failed")
+                              : x.total < minimum
+                                ? t("Мало данных", "More data needed")
+                                : t("Ниже порога", "Below threshold")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <small>
+              {t(
+                query
+                  ? "Нет совпадений по фильтру."
+                  : "Для этой привязки нет подтверждённых оценок.",
+                query
+                  ? "No matching rows."
+                  : "No confirmed ratings for this registration.",
+              )}
+            </small>
+          )}
+        </>
+      )}
+    </div>
   );
 }

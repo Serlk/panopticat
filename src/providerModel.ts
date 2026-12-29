@@ -1,6 +1,7 @@
 import type { ProviderAttempt, ProviderMetrics } from "./types";
 
 export type Provider = {
+  delivery_counts?: import("./delivery").DeliveryCounts;
   id: string;
   name: string;
   adapter: string;
@@ -26,6 +27,7 @@ export type Provider = {
   next_probe: number | null;
   auth: string;
   health: string;
+  auto_diagnostics?: boolean;
   models: string[];
   capabilities: string[];
   roles: string[];
@@ -36,7 +38,7 @@ export type Provider = {
   completed: number;
   failed: number;
 };
-export type ProviderJob = {
+export type ProviderJob = import("./delivery").DeliveryStatus & {
   task_id: string;
   project: string;
   owner: string | null;
@@ -62,6 +64,8 @@ export type ProviderJob = {
   reason: string | null;
   revision: string | null;
   base_revision: string;
+  rollback?: string | null;
+  pending_rollback?: string | null;
   changed: string[];
   attempts: ProviderAttempt[];
   reviewer: string | null;
@@ -88,6 +92,10 @@ export const providerEvents = [
 ];
 
 export const gitEvents = [
+  "ROLLBACK_STARTED",
+  "INTEGRATION_ROLLED_BACK",
+  "INTEGRATION_COMPLETED",
+  "TASK_FAILED",
   "REPOSITORY_DISCOVERED",
   "REPOSITORY_REGISTERED",
   "REPOSITORY_STATUS_CHANGED",
@@ -119,11 +127,14 @@ export type ModeOperation = {
   updated: number;
 };
 export type StrataNode = {
+  expected_model?: string;
+  expected_profile?: string;
   host: string;
   last: number;
   reason: string;
   interlock: boolean;
   operation: ModeOperation | null;
+  receipt_pending?: boolean;
   status: Partial<{
     mode: string;
     profile: string;

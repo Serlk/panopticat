@@ -66,6 +66,9 @@ export default function GitHistoryGraph({
       ({ commit, lane, row }) => ({
         id: commit.hash,
         type: "commit",
+        // Match .git-node before ResizeObserver measures the first visible row.
+        initialWidth: 245,
+        initialHeight: 70,
         position: { x: lane * 290, y: row * 96 },
         data: {
           commit,

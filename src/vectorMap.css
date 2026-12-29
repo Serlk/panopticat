@@ -1,11 +1,3 @@
-.memory-dialog.vm-dialog {
-  width: min(1090px, calc(100vw - 24px));
-  max-height: 94dvh;
-  overscroll-behavior: contain;
-}
-.vm-dialog[open] > * {
-  flex-shrink: 0;
-}
 .vm-query,
 .vm-heading,
 .vm-tools,

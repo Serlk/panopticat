@@ -1,3 +1,4 @@
+import { replayBlocked, type DeliveryStatus } from "./delivery";
 import { useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -23,14 +24,22 @@ export type Readiness = {
   policy_safe: boolean;
 };
 
-type Stage = {
+type Stage = DeliveryStatus & {
+  reason?: string | null;
+  rollback?: string | null;
+  pending_rollback?: string | null;
   source?: string;
   status: string;
-  phase: string;
+  phase?: string;
   advisory?: boolean;
 };
 
 export function taskStageLabel(task: Stage, t: T) {
+  if (task.rollback) return t("Интеграция отменена", "Rolled back");
+  if (task.pending_rollback)
+    return task.status === "FAILED"
+      ? t("Проверьте откат в Git", "Check rollback in Git")
+      : t("Проверяется откат", "Checking rollback");
   if (task.source === "progress") {
     const labels: Record<string, string> = {
       planning: t("Планирование", "Planning"),
@@ -41,8 +50,10 @@ export function taskStageLabel(task: Stage, t: T) {
       done: t("Готово", "Done"),
       cancelled: t("Отменено", "Cancelled"),
     };
-    return labels[task.phase] ?? null;
+    return labels[task.phase ?? ""] ?? null;
   }
+  if (task.status === "WAITING_FOR_PROVIDER" && replayBlocked(task))
+    return t("Исход запроса неизвестен", "Request outcome unknown");
   switch (task.status) {
     case "REVIEW_PENDING":
       if (task.phase === "plan")
@@ -69,7 +80,10 @@ export function taskStageLabel(task: Stage, t: T) {
 export function TaskStage({ task, t }: { task: Stage; t: T }) {
   const label = taskStageLabel(task, t);
   return (
-    <span className={"badge " + color(task.status)} title={task.status}>
+    <span
+      className={"badge " + (task.rollback ? "gold" : color(task.status))}
+      title={task.rollback ? "ROLLED_BACK" : task.status}
+    >
       {label ?? task.status.replaceAll("_", " ")}
     </span>
   );

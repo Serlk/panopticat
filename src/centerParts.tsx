@@ -7,6 +7,22 @@ export function dateTime(seconds: number | null | undefined) {
 export const shortRevision = (revision: string | null | undefined) =>
   revision ? revision.slice(0, 12) : "—";
 
+export function rollbackFields(
+  task: Pick<import("./types").Task, "rollback" | "pending_rollback">,
+  t: T,
+): [string, ReactNode][] {
+  const oid = task.rollback || task.pending_rollback;
+  if (!oid) return [];
+  return [
+    [
+      task.rollback
+        ? t("Коммит отката", "Rollback commit")
+        : t("Ожидаемый коммит отката", "Expected rollback commit"),
+      <code title={oid}>{shortRevision(oid)}</code>,
+    ],
+  ];
+}
+
 export function CenterMessage({
   pending,
   error,

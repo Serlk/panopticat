@@ -1,3 +1,4 @@
+import { replayBlocked } from "./delivery";
 import { Picker, projectOptions, numbers } from "./Picker";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import {
@@ -94,6 +95,11 @@ export function Board(p: BoardProps) {
       if (x.depends_on.some((id) => !dependencySatisfied(allTasks.get(id))))
         return t("Ожидает зависимость", "Waiting for a dependency");
     }
+    if (replayBlocked(x))
+      return t(
+        "Исход неизвестен · повтор заблокирован",
+        "Outcome unknown · retry blocked",
+      );
     if (x.status === "WAITING_FOR_PROVIDER")
       return t("Ожидает исполнителя", "Waiting for a provider");
     if (x.status === "STALE")
